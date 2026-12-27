@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "wise-federation-03x0l",
+    "production": "wise-federation-03x0l"
+  }
+}

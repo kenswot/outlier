@@ -1,19 +1,23 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Flame, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Flame, SlidersHorizontal, Timer } from 'lucide-react';
 import { DiscoverySheet } from '../components/DiscoverySheet';
 import { PuzzleStage } from '../components/stages/PuzzleStage';
+import { getLevelById } from '../data/worlds';
 import type { ActiveFeedback } from '../hooks/useOutlierGame';
 import type { Difficulty, GameMode, Puzzle, PuzzleAttempt, PuzzleFamily } from '../types/puzzle';
 
 interface GameplayScreenProps {
   mode: GameMode;
+  levelId?: string;
+  friendSeed?: string;
   puzzles: Puzzle[];
   currentPuzzle: Puzzle;
   currentIndex: number;
   attempts: PuzzleAttempt[];
   sessionScore: number;
   currentStreak: number;
+  blitzSecondsLeft: number;
   feedback: ActiveFeedback | null;
   reduceMotion: boolean;
   onSelectOption: (optionId: string) => void;
@@ -22,10 +26,12 @@ interface GameplayScreenProps {
   onOpenSettings: () => void;
 }
 
-const FAMILY_STYLE: Record<PuzzleFamily, { color: string; bg: string }> = {
-  SEE: { color: 'var(--family-see)', bg: 'var(--family-see-soft)' },
-  THINK: { color: 'var(--family-think)', bg: 'var(--family-think-soft)' },
-  CRACK: { color: 'var(--family-crack)', bg: 'var(--family-crack-soft)' },
+const FAMILY_STYLE: Record<PuzzleFamily, { color: string; bg: string; label: string }> = {
+  SEE: { color: 'var(--family-see)', bg: 'var(--family-see-soft)', label: 'OBSERVATION' },
+  THINK: { color: 'var(--family-think)', bg: 'var(--family-think-soft)', label: 'CONNECTIONS' },
+  LOGIC: { color: 'var(--family-logic)', bg: 'var(--family-logic-soft)', label: 'LOGIC' },
+  CRACK: { color: 'var(--family-crack)', bg: 'var(--family-crack-soft)', label: 'PATTERNS' },
+  TWIST: { color: 'var(--family-twist)', bg: 'var(--family-twist-soft)', label: 'DECEPTION' },
 };
 
 const DIFFICULTY_META: Record<Difficulty, { label: string; dots: number }> = {
@@ -36,12 +42,15 @@ const DIFFICULTY_META: Record<Difficulty, { label: string; dots: number }> = {
 
 export function GameplayScreen({
   mode,
+  levelId,
+  friendSeed,
   puzzles,
   currentPuzzle,
   currentIndex,
   attempts,
   sessionScore,
   currentStreak,
+  blitzSecondsLeft,
   feedback,
   reduceMotion,
   onSelectOption,
@@ -49,11 +58,10 @@ export function GameplayScreen({
   onExit,
   onOpenSettings,
 }: GameplayScreenProps) {
-  // Keyboard controls for desktop players (1-9 for options, Enter/Space to advance)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (feedback) {
+      if (feedback && mode !== 'blitz') {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onAdvance();
@@ -61,22 +69,36 @@ export function GameplayScreen({
         return;
       }
 
-      const num = Number(e.key);
-      if (num >= 1 && num <= currentPuzzle.options.length) {
-        const opt = currentPuzzle.options[num - 1];
-        if (opt) {
-          e.preventDefault();
-          onSelectOption(opt.id);
+      if (!feedback) {
+        const num = Number(e.key);
+        if (num >= 1 && num <= currentPuzzle.options.length) {
+          const opt = currentPuzzle.options[num - 1];
+          if (opt) {
+            e.preventDefault();
+            onSelectOption(opt.id);
+          }
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [feedback, currentPuzzle, onSelectOption, onAdvance]);
+  }, [feedback, mode, currentPuzzle, onSelectOption, onAdvance]);
 
   const familyStyle = FAMILY_STYLE[currentPuzzle.family];
   const diffMeta = DIFFICULTY_META[currentPuzzle.difficulty];
+  const levelDef = levelId ? getLevelById(levelId) : undefined;
+  const isBlitz = mode === 'blitz';
+
+  const modeCounterLabel = isBlitz
+    ? `${attempts.filter((a) => a.isCorrect).length} solved`
+    : mode === 'journey' && levelDef
+      ? `Lv.${levelDef.number} · ${currentIndex + 1}/${puzzles.length}`
+      : mode === 'daily'
+        ? `Daily · ${currentIndex + 1}/${puzzles.length}`
+        : friendSeed
+          ? `${friendSeed} · ${currentIndex + 1}/${puzzles.length}`
+          : `${currentIndex + 1}/${puzzles.length}`;
 
   return (
     <div className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col justify-between px-5 pt-4 pb-6">
@@ -86,7 +108,7 @@ export function GameplayScreen({
           id="exit-gameplay-btn"
           type="button"
           onClick={onExit}
-          aria-label="Back to home"
+          aria-label="Exit puzzle"
           className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors"
           style={{
             borderColor: 'var(--border-subtle)',
@@ -97,29 +119,60 @@ export function GameplayScreen({
           <ArrowLeft className="h-4 w-4" />
         </button>
 
-        {/* Session Progress Track */}
-        <div
-          className="flex flex-1 items-center justify-center gap-1.5"
-          aria-label={`Puzzle ${currentIndex + 1} of ${puzzles.length}`}
-        >
-          {puzzles.map((p, idx) => {
-            const pastAttempt = attempts[idx];
-            let bg = 'var(--border-subtle)';
-            if (pastAttempt) {
-              bg = pastAttempt.isCorrect ? 'var(--state-correct)' : 'var(--state-incorrect)';
-            } else if (idx === currentIndex) {
-              bg = 'var(--ink-primary)';
-            }
-
-            return (
-              <span
-                key={p.id}
-                className="h-1.5 flex-1 max-w-9 rounded-full transition-colors duration-200"
-                style={{ backgroundColor: bg }}
+        {/* Center HUD: Blitz Countdown Bar OR Progress Track */}
+        {isBlitz ? (
+          <div className="flex flex-1 items-center gap-2.5">
+            <div
+              className="h-2 flex-1 overflow-hidden rounded-full"
+              style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-1000 ease-linear"
+                style={{
+                  width: `${Math.round((blitzSecondsLeft / 60) * 100)}%`,
+                  backgroundColor:
+                    blitzSecondsLeft <= 10 ? 'var(--state-incorrect)' : 'var(--accent-primary)',
+                }}
               />
-            );
-          })}
-        </div>
+            </div>
+            <span
+              id="blitz-timer-badge"
+              className="font-mono-num inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold"
+              style={{
+                backgroundColor:
+                  blitzSecondsLeft <= 10 ? 'var(--state-incorrect-soft)' : 'var(--bg-surface)',
+                color: blitzSecondsLeft <= 10 ? 'var(--state-incorrect)' : 'var(--ink-primary)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <Timer className="h-3.5 w-3.5" />
+              {blitzSecondsLeft}s
+            </span>
+          </div>
+        ) : (
+          <div
+            className="flex flex-1 items-center justify-center gap-1.5"
+            aria-label={`Puzzle ${currentIndex + 1} of ${puzzles.length}`}
+          >
+            {puzzles.map((p, idx) => {
+              const pastAttempt = attempts[idx];
+              let bg = 'var(--border-subtle)';
+              if (pastAttempt) {
+                bg = pastAttempt.isCorrect ? 'var(--state-correct)' : 'var(--state-incorrect)';
+              } else if (idx === currentIndex) {
+                bg = 'var(--ink-primary)';
+              }
+
+              return (
+                <span
+                  key={`${p.id}-${idx}`}
+                  className="h-1.5 flex-1 max-w-10 rounded-full transition-colors duration-200"
+                  style={{ backgroundColor: bg }}
+                />
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex shrink-0 items-center gap-2">
           {currentStreak >= 2 && (
@@ -139,7 +192,7 @@ export function GameplayScreen({
             key={sessionScore}
             initial={reduceMotion ? false : { scale: 1.12 }}
             animate={{ scale: 1 }}
-            transition={{ duration: 0.18 }}
+            transition={{ duration: 0.16 }}
             id="session-score-badge"
             className="font-mono-num rounded-full border px-2.5 py-1 text-xs font-semibold"
             style={{
@@ -167,25 +220,24 @@ export function GameplayScreen({
         </div>
       </header>
 
-      {/* Center Stage: Prompt + Purpose-Built Puzzle Board */}
-      <main className="my-auto flex flex-col py-5">
+      {/* Center Stage */}
+      <main className="my-auto flex flex-col py-4">
         <AnimatePresence mode="wait">
           <motion.div
-            key={currentPuzzle.id}
+            key={`${currentPuzzle.id}-${currentIndex}`}
             initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -10 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
             className="flex flex-col"
           >
-            {/* Family & Difficulty Context */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span
-                  className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-[0.1em]"
+                  className="rounded-lg px-2.5 py-1 text-[10px] font-bold tracking-[0.1em]"
                   style={{ backgroundColor: familyStyle.bg, color: familyStyle.color }}
                 >
-                  {currentPuzzle.family}
+                  {familyStyle.label}
                 </span>
                 <span
                   className="inline-flex items-center gap-1.5 text-xs font-medium"
@@ -209,17 +261,14 @@ export function GameplayScreen({
               </div>
 
               <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
-                {mode === 'daily' ? 'Daily · ' : ''}
-                {currentIndex + 1}/{puzzles.length}
+                {modeCounterLabel}
               </span>
             </div>
 
-            {/* Sharp Editorial Prompt */}
-            <h1 className="font-display mt-3 mb-5 text-[24px] leading-[1.2] font-semibold tracking-tight sm:text-[28px]">
+            <h1 className="font-display mt-3 mb-4 text-[22px] leading-[1.2] font-semibold tracking-tight sm:text-[26px]">
               {currentPuzzle.prompt}
             </h1>
 
-            {/* Adaptive Family Stage */}
             <PuzzleStage
               puzzle={currentPuzzle}
               feedback={feedback}
@@ -230,9 +279,9 @@ export function GameplayScreen({
         </AnimatePresence>
       </main>
 
-      {/* Bottom Thumb-Zone Dock: Discovery Sheet on reveal, calm prompt before selection */}
-      <footer className="min-h-[56px] flex items-end">
-        {feedback ? (
+      {/* Bottom Dock */}
+      <footer className="flex min-h-[56px] items-end">
+        {feedback && !isBlitz ? (
           <DiscoverySheet
             puzzle={currentPuzzle}
             feedback={feedback}
@@ -243,12 +292,15 @@ export function GameplayScreen({
         ) : (
           <div className="flex w-full items-center justify-center px-1 pb-1 sm:justify-between">
             <span className="text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
-              Tap what doesn&apos;t belong
+              {isBlitz
+                ? feedback
+                  ? feedback.isCorrect
+                    ? `+${feedback.pointsEarned} pts · Next!`
+                    : 'Keep moving!'
+                  : 'Fast read · Tap the outlier'
+                : "Tap what doesn't belong"}
             </span>
-            <span
-              className="hidden text-xs sm:inline"
-              style={{ color: 'var(--ink-muted)' }}
-            >
+            <span className="hidden text-xs sm:inline" style={{ color: 'var(--ink-muted)' }}>
               Keys <span className="font-mono-num">1–{currentPuzzle.options.length}</span>
             </span>
           </div>

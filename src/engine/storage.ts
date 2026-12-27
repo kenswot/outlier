@@ -1,7 +1,7 @@
-import { createEmptyProgress } from './puzzleEngine';
+import { createEmptyProgress } from './progressionEngine';
 import type { PlayerPreferences, PlayerProgress } from '../types/puzzle';
 
-const PROGRESS_KEY = 'outlier.progress.v1';
+const PROGRESS_KEY = 'outlier.progress.v2';
 const PREFERENCES_KEY = 'outlier.preferences.v1';
 
 /**
@@ -43,13 +43,20 @@ export class LocalStorageRepository implements ProgressRepository {
       return {
         ...base,
         ...parsed,
+        version: 2,
+        dailyRecords: parsed.dailyRecords ?? {},
+        levelRecords: parsed.levelRecords ?? {},
+        unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
+          ? parsed.unlockedAchievements
+          : [],
+        solvedPuzzleIds: Array.isArray(parsed.solvedPuzzleIds) ? parsed.solvedPuzzleIds : [],
         familyStats: {
           SEE: { ...base.familyStats.SEE, ...(parsed.familyStats?.SEE ?? {}) },
           THINK: { ...base.familyStats.THINK, ...(parsed.familyStats?.THINK ?? {}) },
+          LOGIC: { ...base.familyStats.LOGIC, ...(parsed.familyStats?.LOGIC ?? {}) },
           CRACK: { ...base.familyStats.CRACK, ...(parsed.familyStats?.CRACK ?? {}) },
+          TWIST: { ...base.familyStats.TWIST, ...(parsed.familyStats?.TWIST ?? {}) },
         },
-        completedDailyKeys: Array.isArray(parsed.completedDailyKeys) ? parsed.completedDailyKeys : [],
-        solvedPuzzleIds: Array.isArray(parsed.solvedPuzzleIds) ? parsed.solvedPuzzleIds : [],
       };
     } catch {
       return createEmptyProgress();
@@ -80,9 +87,14 @@ export class LocalStorageRepository implements ProgressRepository {
       const parsed = JSON.parse(raw) as Partial<PlayerPreferences>;
       return {
         theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : defaults.theme,
-        soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : defaults.soundEnabled,
-        hapticsEnabled: typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : defaults.hapticsEnabled,
-        reduceMotion: typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion,
+        soundEnabled:
+          typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : defaults.soundEnabled,
+        hapticsEnabled:
+          typeof parsed.hapticsEnabled === 'boolean'
+            ? parsed.hapticsEnabled
+            : defaults.hapticsEnabled,
+        reduceMotion:
+          typeof parsed.reduceMotion === 'boolean' ? parsed.reduceMotion : defaults.reduceMotion,
       };
     } catch {
       return defaults;
@@ -94,7 +106,7 @@ export class LocalStorageRepository implements ProgressRepository {
     try {
       window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
     } catch {
-      // Ignore storage failures
+      // Ignore storage errors
     }
   }
 }

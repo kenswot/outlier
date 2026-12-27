@@ -17,19 +17,37 @@
   --border-strong: #C9C1B0;
   --tile-lip: #D3CBB9;
 
-  /* Signal Vermilion — Signature Accent */
+  /* Signal Vermilion — Signature Brand Accent */
   --accent-primary: #D64527;
   --accent-primary-hover: #BF3A1E;
   --accent-primary-lip: #962A13;
   --accent-primary-soft: #FDECE7;
 
-  /* Distinct Family Materiality (WCAG AA compliant) */
-  --family-see: #126B65;
-  --family-see-soft: #DFF1EF;
-  --family-think: #2D4782;
-  --family-think-soft: #E5ECF8;
-  --family-crack: #A35C0E;
-  --family-crack-soft: #F9EEDB;
+  /* 6 Distinct World Identities (WCAG AA compliant) */
+  --world-observation: #126B65;
+  --world-observation-soft: #DFF1EF;
+  --world-connections: #2D4782;
+  --world-connections-soft: #E5ECF8;
+  --world-logic: #8B2E43;
+  --world-logic-soft: #F8E5EA;
+  --world-patterns: #A35C0E;
+  --world-patterns-soft: #F9EEDB;
+  --world-deception: #C84324;
+  --world-deception-soft: #FDECE7;
+  --world-mastery: #8F6A14;
+  --world-mastery-soft: #F8F1DC;
+
+  /* Family aliases */
+  --family-see: var(--world-observation);
+  --family-see-soft: var(--world-observation-soft);
+  --family-think: var(--world-connections);
+  --family-think-soft: var(--world-connections-soft);
+  --family-logic: var(--world-logic);
+  --family-logic-soft: var(--world-logic-soft);
+  --family-crack: var(--world-patterns);
+  --family-crack-soft: var(--world-patterns-soft);
+  --family-twist: var(--world-deception);
+  --family-twist-soft: var(--world-deception-soft);
 
   /* Semantic Discovery Feedback */
   --state-correct: #176E4A;
@@ -40,6 +58,8 @@
   --state-incorrect: #B83124;
   --state-incorrect-soft: #FCEAE8;
   --state-incorrect-border: #E39B94;
+
+  --star-gold: #D99216;
 
   /* Typography */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
@@ -76,12 +96,18 @@
   --accent-primary-lip: #A63A23;
   --accent-primary-soft: #331D17;
 
-  --family-see: #4DC4BC;
-  --family-see-soft: #152D2B;
-  --family-think: #85A5EE;
-  --family-think-soft: #1A2338;
-  --family-crack: #E9A84C;
-  --family-crack-soft: #2E2314;
+  --world-observation: #4DC4BC;
+  --world-observation-soft: #152D2B;
+  --world-connections: #85A5EE;
+  --world-connections-soft: #1A2338;
+  --world-logic: #E57A91;
+  --world-logic-soft: #311A20;
+  --world-patterns: #E9A84C;
+  --world-patterns-soft: #2E2314;
+  --world-deception: #EC6448;
+  --world-deception-soft: #331D17;
+  --world-mastery: #E8C15A;
+  --world-mastery-soft: #2D2614;
 
   --state-correct: #52C490;
   --state-correct-ink: #0C2117;
@@ -91,6 +117,8 @@
   --state-incorrect: #F07468;
   --state-incorrect-soft: #331917;
   --state-incorrect-border: #7F322B;
+
+  --star-gold: #F0B43E;
 
   --shadow-stage: inset 0 2px 6px rgba(0, 0, 0, 0.35);
   --shadow-tile: 0 3px 0 var(--tile-lip), 0 4px 14px rgba(0, 0, 0, 0.32);
@@ -132,14 +160,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Recessed Puzzle Stage Tray */
 .outlier-stage {
   background-color: var(--bg-stage);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-stage);
 }
 
-/* Tactile Specimen Tile */
 .outlier-tile {
   background-color: var(--bg-surface);
   border: 1.5px solid var(--border-subtle);
@@ -169,7 +195,6 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* Primary Tactile CTA */
 .btn-primary-tactile {
   background-color: var(--accent-primary);
   color: #FFFFFF;
@@ -191,14 +216,20 @@ button:focus-visible {
   box-shadow: 0 1px 0 var(--accent-primary-lip);
 }
 
-/* Elevated Surface Card */
 .outlier-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
 }
 
-/* Orbit animations for SEE motion puzzle */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @keyframes outlier-orbit-cw {
   from {
     transform: rotate(0deg);

@@ -1,13 +1,6 @@
-import { PUZZLES } from '../data/puzzles';
-import type {
-  Difficulty,
-  GameMode,
-  PlayerProgress,
-  Puzzle,
-  PuzzleAttempt,
-  PuzzleFamily,
-  SessionResult,
-} from '../types/puzzle';
+import { PUZZLES, getPuzzleById } from '../data/puzzles';
+import { getLevelById } from '../data/worlds';
+import type { Difficulty, Puzzle, PuzzleFamily, SessionResult } from '../types/puzzle';
 
 const DIFFICULTY_WEIGHT: Record<Difficulty, number> = {
   easy: 1,
@@ -21,10 +14,6 @@ const BASE_POINTS: Record<Difficulty, number> = {
   hard: 225,
 };
 
-/**
- * Deterministic PRNG (Mulberry32) so Daily Challenges are identical for every
- * player on a given calendar date without needing a backend server.
- */
 function createSeededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -70,21 +59,21 @@ export function getDailyChallengeNumber(dailyKey: string): number {
   return Math.max(1, diffDays + 1);
 }
 
-/**
- * Reliable validation mechanism supporting single or explicitly multiple answers.
- */
+export function getRecentDailyKeys(days = 14, baseDate: Date = new Date()): string[] {
+  const keys: string[] = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(baseDate);
+    d.setDate(d.getDate() - i);
+    keys.push(getDailyKey(d));
+  }
+  return keys;
+}
+
 export function validateAnswer(puzzle: Puzzle, selectedOptionId: string): boolean {
   if (!selectedOptionId) return false;
   return puzzle.correctOptionIds.includes(selectedOptionId);
 }
 
-/**
- * Transparent, fair scoring:
- * - Base points by difficulty (100 / 150 / 225)
- * - Streak bonus (+25 per consecutive correct answer, capped at +100)
- * - Quick-read bonus (up to +50 for confident answers under 12s; never negative)
- * - Wrong answers always earn exactly 0 points
- */
 export function calculatePoints(
   difficulty: Difficulty,
   isCorrect: boolean,
@@ -122,21 +111,29 @@ function sortByProgressiveDifficulty(puzzles: Puzzle[]): Puzzle[] {
   return [...puzzles].sort((a, b) => DIFFICULTY_WEIGHT[a.difficulty] - DIFFICULTY_WEIGHT[b.difficulty]);
 }
 
+export function buildLevelPuzzles(levelId: string, rng: () => number = Math.random): Puzzle[] {
+  const level = getLevelById(levelId);
+  if (!level) return [];
+  return level.puzzleIds
+    .map((id) => getPuzzleById(id))
+    .filter((p): p is Puzzle => Boolean(p))
+    .map((p) => shufflePuzzleOptions(p, rng));
+}
+
 /**
- * Builds a deterministic 5-puzzle Daily Challenge spanning all three families
- * (SEE, THINK, CRACK) arranged in a progressive difficulty arc.
+ * Deterministic 5-puzzle Daily Outlier spanning all 5 puzzle families
+ * (SEE, THINK, LOGIC, CRACK, TWIST) arranged in progressive difficulty.
  */
 export function getDailySessionPuzzles(
   dailyKey: string = getDailyKey(),
   catalog: readonly Puzzle[] = PUZZLES
 ): Puzzle[] {
-  const rng = createSeededRandom(hashString(`outlier-daily-${dailyKey}`));
-  const families: PuzzleFamily[] = ['SEE', 'THINK', 'CRACK'];
+  const rng = createSeededRandom(hashString(`outlier-daily-v2-${dailyKey}`));
+  const families: PuzzleFamily[] = ['SEE', 'THINK', 'LOGIC', 'CRACK', 'TWIST'];
 
   const picked: Puzzle[] = [];
   const usedIds = new Set<string>();
 
-  // Guarantee at least one puzzle from each family
   for (const family of families) {
     const candidates = shuffleWithRng(
       catalog.filter((p) => p.family === family && !usedIds.has(p.id)),
@@ -148,184 +145,64 @@ export function getDailySessionPuzzles(
     }
   }
 
-  // Fill remaining 2 slots from leftover catalog
-  const remaining = shuffleWithRng(
-    catalog.filter((p) => !usedIds.has(p.id)),
-    rng
-  );
-  for (const puzzle of remaining) {
-    if (picked.length >= 5) break;
-    picked.push(puzzle);
-    usedIds.add(puzzle.id);
+  return sortByProgressiveDifficulty(picked).map((p) => shufflePuzzleOptions(p, rng));
+}
+
+/**
+ * Generates a deterministic 5-puzzle Friend Challenge keyed to a shareable seed code
+ * (e.g., "OUT-7K3M") so two players with the same link play the exact same 5 puzzles.
+ */
+export function generateFriendSeed(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i += 1) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return `OUT-${code}`;
+}
+
+export function buildFriendChallengePuzzles(
+  seed: string,
+  catalog: readonly Puzzle[] = PUZZLES
+): Puzzle[] {
+  const rng = createSeededRandom(hashString(`outlier-friend-${seed.toUpperCase()}`));
+  const families: PuzzleFamily[] = ['SEE', 'THINK', 'LOGIC', 'CRACK', 'TWIST'];
+  const picked: Puzzle[] = [];
+  const usedIds = new Set<string>();
+
+  for (const family of families) {
+    const candidates = shuffleWithRng(
+      catalog.filter((p) => p.family === family && !usedIds.has(p.id)),
+      rng
+    );
+    if (candidates[0]) {
+      picked.push(candidates[0]);
+      usedIds.add(candidates[0].id);
+    }
   }
 
   return sortByProgressiveDifficulty(picked).map((p) => shufflePuzzleOptions(p, rng));
 }
 
 /**
- * Builds a playable session for Quick Run (5 mixed puzzles, prioritizing unsolved
- * puzzles first) or a focused Family Practice run (all 6 puzzles in that family).
+ * Builds a progressive-difficulty Blitz queue (easy → medium → hard) for 60s arcade runs.
  */
-export function buildSessionPuzzles(
-  mode: GameMode,
-  solvedPuzzleIds: readonly string[] = [],
-  dailyKey: string = getDailyKey(),
+export function buildBlitzQueue(
   catalog: readonly Puzzle[] = PUZZLES,
   rng: () => number = Math.random
 ): Puzzle[] {
-  if (mode === 'daily') {
-    return getDailySessionPuzzles(dailyKey, catalog);
-  }
+  const easy = shuffleWithRng(catalog.filter((p) => p.difficulty === 'easy'), rng);
+  const medium = shuffleWithRng(catalog.filter((p) => p.difficulty === 'medium'), rng);
+  const hard = shuffleWithRng(catalog.filter((p) => p.difficulty === 'hard'), rng);
 
-  if (mode === 'SEE' || mode === 'THINK' || mode === 'CRACK') {
-    const familyPuzzles = catalog.filter((p) => p.family === mode);
-    return sortByProgressiveDifficulty(shuffleWithRng(familyPuzzles, rng)).map((p) =>
-      shufflePuzzleOptions(p, rng)
-    );
-  }
+  // Interleave smoothly: 5 easy -> 8 medium -> remaining mixed
+  const ordered = [
+    ...easy.slice(0, 5),
+    ...medium.slice(0, 8),
+    ...shuffleWithRng([...easy.slice(5), ...medium.slice(8), ...hard], rng),
+  ];
 
-  // Quick Run: 5 puzzles spanning all 3 families, preferring unsolved puzzles
-  const solvedSet = new Set(solvedPuzzleIds);
-  const unsolved = shuffleWithRng(
-    catalog.filter((p) => !solvedSet.has(p.id)),
-    rng
-  );
-  const solved = shuffleWithRng(
-    catalog.filter((p) => solvedSet.has(p.id)),
-    rng
-  );
-  const pool = [...unsolved, ...solved];
-
-  const picked: Puzzle[] = [];
-  const usedIds = new Set<string>();
-
-  for (const family of ['SEE', 'THINK', 'CRACK'] as PuzzleFamily[]) {
-    const match = pool.find((p) => p.family === family && !usedIds.has(p.id));
-    if (match) {
-      picked.push(match);
-      usedIds.add(match.id);
-    }
-  }
-
-  for (const puzzle of pool) {
-    if (picked.length >= 5) break;
-    if (!usedIds.has(puzzle.id)) {
-      picked.push(puzzle);
-      usedIds.add(puzzle.id);
-    }
-  }
-
-  return sortByProgressiveDifficulty(picked).map((p) => shufflePuzzleOptions(p, rng));
-}
-
-export function buildSessionResult(
-  mode: GameMode,
-  attempts: PuzzleAttempt[],
-  dailyKey?: string
-): SessionResult {
-  const totalCount = attempts.length;
-  const correctCount = attempts.filter((a) => a.isCorrect).length;
-  const totalScore = attempts.reduce((sum, a) => sum + a.pointsEarned, 0);
-  const totalTimeMs = attempts.reduce((sum, a) => sum + a.elapsedMs, 0);
-  const accuracy = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
-
-  let bestStreak = 0;
-  let running = 0;
-  for (const attempt of attempts) {
-    if (attempt.isCorrect) {
-      running += 1;
-      if (running > bestStreak) bestStreak = running;
-    } else {
-      running = 0;
-    }
-  }
-
-  return {
-    mode,
-    dailyKey,
-    attempts,
-    totalScore,
-    correctCount,
-    totalCount,
-    accuracy,
-    totalTimeMs,
-    bestStreakInSession: bestStreak,
-    completedAt: new Date().toISOString(),
-  };
-}
-
-export function createEmptyProgress(): PlayerProgress {
-  return {
-    totalPuzzlesSolved: 0,
-    totalPuzzlesPlayed: 0,
-    totalScore: 0,
-    bestSessionScore: 0,
-    currentDailyStreak: 0,
-    longestDailyStreak: 0,
-    completedDailyKeys: [],
-    solvedPuzzleIds: [],
-    familyStats: {
-      SEE: { played: 0, correct: 0 },
-      THINK: { played: 0, correct: 0 },
-      CRACK: { played: 0, correct: 0 },
-    },
-    lastPlayedAt: null,
-  };
-}
-
-function getPreviousDailyKey(dailyKey: string): string {
-  const [y, m, d] = dailyKey.split('-').map(Number);
-  const prev = new Date(Date.UTC(y, m - 1, d - 1));
-  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}-${String(
-    prev.getUTCDate()
-  ).padStart(2, '0')}`;
-}
-
-export function applySessionToProgress(
-  current: PlayerProgress,
-  result: SessionResult
-): PlayerProgress {
-  const solvedSet = new Set(current.solvedPuzzleIds);
-  const nextFamilyStats: PlayerProgress['familyStats'] = {
-    SEE: { ...current.familyStats.SEE },
-    THINK: { ...current.familyStats.THINK },
-    CRACK: { ...current.familyStats.CRACK },
-  };
-
-  for (const attempt of result.attempts) {
-    nextFamilyStats[attempt.family].played += 1;
-    if (attempt.isCorrect) {
-      nextFamilyStats[attempt.family].correct += 1;
-      solvedSet.add(attempt.puzzleId);
-    }
-  }
-
-  let currentDailyStreak = current.currentDailyStreak;
-  let longestDailyStreak = current.longestDailyStreak;
-  const completedDailyKeys = [...current.completedDailyKeys];
-
-  if (result.mode === 'daily' && result.dailyKey) {
-    if (!completedDailyKeys.includes(result.dailyKey)) {
-      const yesterday = getPreviousDailyKey(result.dailyKey);
-      const hadYesterday = completedDailyKeys.includes(yesterday);
-      currentDailyStreak = hadYesterday ? currentDailyStreak + 1 : 1;
-      longestDailyStreak = Math.max(longestDailyStreak, currentDailyStreak);
-      completedDailyKeys.push(result.dailyKey);
-    }
-  }
-
-  return {
-    totalPuzzlesSolved: current.totalPuzzlesSolved + result.correctCount,
-    totalPuzzlesPlayed: current.totalPuzzlesPlayed + result.totalCount,
-    totalScore: current.totalScore + result.totalScore,
-    bestSessionScore: Math.max(current.bestSessionScore, result.totalScore),
-    currentDailyStreak,
-    longestDailyStreak,
-    completedDailyKeys,
-    solvedPuzzleIds: Array.from(solvedSet),
-    familyStats: nextFamilyStats,
-    lastPlayedAt: result.completedAt,
-  };
+  return ordered.map((p) => shufflePuzzleOptions(p, rng));
 }
 
 export function formatDuration(ms: number): string {
@@ -337,13 +214,18 @@ export function formatDuration(ms: number): string {
 }
 
 export function buildShareSummary(result: SessionResult): string {
-  const header =
-    result.mode === 'daily' && result.dailyKey
-      ? `OUTLIER Daily #${getDailyChallengeNumber(result.dailyKey)}`
-      : result.mode === 'quick'
-        ? 'OUTLIER Quick Run'
-        : `OUTLIER · ${result.mode}`;
-
   const squares = result.attempts.map((a) => (a.isCorrect ? '🟩' : '🟥')).join('');
-  return `${header}\n${squares} ${result.correctCount}/${result.totalCount} · ${result.totalScore} pts\nEveryone sees the obvious. Spot what doesn't belong.`;
+
+  if (result.mode === 'daily' && result.dailyKey) {
+    return `OUTLIER Daily #${getDailyChallengeNumber(result.dailyKey)}\n${squares} ${result.correctCount}/${result.totalCount} · ${result.totalScore} pts\nEveryone sees the obvious. Spot what doesn't belong.`;
+  }
+  if (result.mode === 'blitz') {
+    return `OUTLIER Blitz (60s)\n⚡ ${result.correctCount} solved · ${result.totalScore} pts (${result.accuracy}% accuracy)`;
+  }
+  if (result.mode === 'friend' && result.friendSeed) {
+    return `OUTLIER Friend Challenge (${result.friendSeed})\n${squares} ${result.correctCount}/${result.totalCount} · ${result.totalScore} pts\nCan you beat my score?`;
+  }
+  const level = result.levelId ? getLevelById(result.levelId) : undefined;
+  const stars = '★'.repeat(result.starsEarned) + '☆'.repeat(3 - result.starsEarned);
+  return `OUTLIER · Level ${level?.number ?? ''} ${stars}\n${squares} ${result.totalScore} pts`;
 }

@@ -1,0 +1,384 @@
+import { ACHIEVEMENTS } from '../data/achievements';
+import { CHAPTERS, LEVELS, WORLDS, getChapterById, getLevelById, getWorldById } from '../data/worlds';
+import type {
+  AchievementId,
+  Difficulty,
+  GameMode,
+  PlayerProgress,
+  Puzzle,
+  PuzzleAttempt,
+  SessionResult,
+  WorldId,
+} from '../types/puzzle';
+
+const PUZZLE_XP: Record<Difficulty, number> = {
+  easy: 20,
+  medium: 30,
+  hard: 45,
+};
+
+export function createEmptyProgress(): PlayerProgress {
+  return {
+    version: 2,
+    xp: 0,
+    totalPuzzlesSolved: 0,
+    totalPuzzlesPlayed: 0,
+    totalScore: 0,
+    bestSessionScore: 0,
+    currentDailyStreak: 0,
+    longestDailyStreak: 0,
+    dailyRecords: {},
+    levelRecords: {},
+    unlockedAchievements: [],
+    solvedPuzzleIds: [],
+    blitzBestScore: 0,
+    blitzBestSolved: 0,
+    blitzRunsPlayed: 0,
+    familyStats: {
+      SEE: { played: 0, correct: 0 },
+      THINK: { played: 0, correct: 0 },
+      LOGIC: { played: 0, correct: 0 },
+      CRACK: { played: 0, correct: 0 },
+      TWIST: { played: 0, correct: 0 },
+    },
+    lastPlayedAt: null,
+  };
+}
+
+export function getTotalStars(progress: PlayerProgress): number {
+  return Object.values(progress.levelRecords).reduce((sum, rec) => sum + rec.stars, 0);
+}
+
+export function getWorldStars(worldId: WorldId, progress: PlayerProgress): { earned: number; max: number } {
+  const worldLevels = LEVELS.filter((l) => l.worldId === worldId);
+  const earned = worldLevels.reduce((sum, l) => sum + (progress.levelRecords[l.id]?.stars ?? 0), 0);
+  return { earned, max: worldLevels.length * 3 };
+}
+
+export function isChapterCompleted(chapterId: string, progress: PlayerProgress): boolean {
+  const chapter = getChapterById(chapterId);
+  if (!chapter) return false;
+  return chapter.levelIds.every((id) => (progress.levelRecords[id]?.stars ?? 0) >= 1);
+}
+
+export function isWorldCompleted(worldId: WorldId, progress: PlayerProgress): boolean {
+  const world = getWorldById(worldId);
+  if (!world) return false;
+  return world.chapterIds.every((cid) => isChapterCompleted(cid, progress));
+}
+
+export function isWorldUnlocked(worldId: WorldId, progress: PlayerProgress): boolean {
+  const world = getWorldById(worldId);
+  if (!world) return false;
+  if (world.index === 1) return true;
+  if (getTotalStars(progress) >= world.unlockStarsRequired) return true;
+  if (world.previousWorldId && isWorldCompleted(world.previousWorldId, progress)) return true;
+  return false;
+}
+
+export function isLevelUnlocked(levelId: string, progress: PlayerProgress): boolean {
+  const level = getLevelById(levelId);
+  if (!level) return false;
+  if (level.number === 1) return true;
+
+  if (!isWorldUnlocked(level.worldId, progress)) return false;
+
+  // First level of an unlocked world is immediately playable
+  const worldLevels = LEVELS.filter((l) => l.worldId === level.worldId);
+  if (worldLevels[0]?.id === level.id) return true;
+
+  // Otherwise requires at least 1 star on the previous level
+  const prevLevel = LEVELS.find((l) => l.number === level.number - 1);
+  if (!prevLevel) return true;
+  return (progress.levelRecords[prevLevel.id]?.stars ?? 0) >= 1;
+}
+
+export function getNextPlayableLevel(progress: PlayerProgress): string {
+  for (const level of LEVELS) {
+    const rec = progress.levelRecords[level.id];
+    if (isLevelUnlocked(level.id, progress) && (!rec || rec.stars === 0)) {
+      return level.id;
+    }
+  }
+  return LEVELS[LEVELS.length - 1].id;
+}
+
+export function calculateStars(correctCount: number, totalCount: number): number {
+  if (totalCount <= 0 || correctCount <= 0) return 0;
+  const ratio = correctCount / totalCount;
+  if (ratio >= 1) return 3;
+  if (ratio >= 0.66) return 2;
+  return 1;
+}
+
+function getPreviousDailyKey(dailyKey: string): string {
+  const [y, m, d] = dailyKey.split('-').map(Number);
+  const prev = new Date(Date.UTC(y, m - 1, d - 1));
+  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    prev.getUTCDate()
+  ).padStart(2, '0')}`;
+}
+
+function evaluateAchievements(
+  progress: PlayerProgress,
+  mode: GameMode,
+  correctCount: number,
+  starsEarned: number
+): AchievementId[] {
+  const already = new Set(progress.unlockedAchievements);
+  const newly: AchievementId[] = [];
+
+  const grant = (id: AchievementId, condition: boolean) => {
+    if (condition && !already.has(id)) {
+      already.add(id);
+      newly.push(id);
+    }
+  };
+
+  const completedLevelsCount = Object.values(progress.levelRecords).filter((r) => r.stars >= 1).length;
+  const totalStars = getTotalStars(progress);
+
+  grant('first-discovery', completedLevelsCount >= 1);
+  grant('perfect-run', mode === 'journey' && starsEarned === 3);
+  grant('sharp-eye', isWorldCompleted('observation', progress));
+  grant('logic-master', isWorldCompleted('logic', progress));
+  grant('pattern-hunter', isWorldCompleted('patterns', progress));
+  grant('blitz-runner', mode === 'blitz' && correctCount >= 8);
+  grant('seven-day-streak', progress.currentDailyStreak >= 7);
+  grant('world-explorer', totalStars >= 18);
+  grant('outlier-elite', completedLevelsCount >= 18 || isWorldUnlocked('mastery', progress));
+
+  return newly;
+}
+
+export function applySessionOutcome(
+  current: PlayerProgress,
+  params: {
+    mode: GameMode;
+    puzzles: Puzzle[];
+    attempts: PuzzleAttempt[];
+    levelId?: string;
+    dailyKey?: string;
+    friendSeed?: string;
+  }
+): { nextProgress: PlayerProgress; result: SessionResult } {
+  const { mode, puzzles, attempts, levelId, dailyKey, friendSeed } = params;
+  const totalCount = attempts.length;
+  const correctCount = attempts.filter((a) => a.isCorrect).length;
+  const totalScore = attempts.reduce((sum, a) => sum + a.pointsEarned, 0);
+  const totalTimeMs = attempts.reduce((sum, a) => sum + a.elapsedMs, 0);
+  const accuracy = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
+
+  let bestStreak = 0;
+  let running = 0;
+  for (const a of attempts) {
+    if (a.isCorrect) {
+      running += 1;
+      if (running > bestStreak) bestStreak = running;
+    } else {
+      running = 0;
+    }
+  }
+
+  const starsEarned = mode === 'journey' ? calculateStars(correctCount, totalCount) : 0;
+  const completedAt = new Date().toISOString();
+
+  // Base XP from solved puzzles
+  let xpEarned = attempts.reduce(
+    (sum, a) => sum + (a.isCorrect ? PUZZLE_XP[a.difficulty] : 5),
+    0
+  );
+
+  // Clone mutable progress maps
+  const solvedSet = new Set(current.solvedPuzzleIds);
+  const nextFamilyStats: PlayerProgress['familyStats'] = {
+    SEE: { ...current.familyStats.SEE },
+    THINK: { ...current.familyStats.THINK },
+    LOGIC: { ...current.familyStats.LOGIC },
+    CRACK: { ...current.familyStats.CRACK },
+    TWIST: { ...current.familyStats.TWIST },
+  };
+
+  for (const attempt of attempts) {
+    nextFamilyStats[attempt.family].played += 1;
+    if (attempt.isCorrect) {
+      nextFamilyStats[attempt.family].correct += 1;
+      solvedSet.add(attempt.puzzleId);
+    }
+  }
+
+  const nextLevelRecords = { ...current.levelRecords };
+  const nextDailyRecords = { ...current.dailyRecords };
+  let currentDailyStreak = current.currentDailyStreak;
+  let longestDailyStreak = current.longestDailyStreak;
+  let blitzBestScore = current.blitzBestScore;
+  let blitzBestSolved = current.blitzBestSolved;
+  let blitzRunsPlayed = current.blitzRunsPlayed;
+
+  let levelUnlockedId: string | undefined;
+  let chapterClearedTitle: string | undefined;
+  let worldClearedName: string | undefined;
+
+  if (mode === 'journey' && levelId) {
+    const levelDef = getLevelById(levelId);
+    const prevRec = current.levelRecords[levelId];
+    const prevStars = prevRec?.stars ?? 0;
+    const wasChapterDone = levelDef ? isChapterCompleted(levelDef.chapterId, current) : false;
+    const wasWorldDone = levelDef ? isWorldCompleted(levelDef.worldId, current) : false;
+
+    const bestStars = Math.max(prevStars, starsEarned);
+    nextLevelRecords[levelId] = {
+      levelId,
+      stars: bestStars,
+      bestScore: Math.max(prevRec?.bestScore ?? 0, totalScore),
+      bestAccuracy: Math.max(prevRec?.bestAccuracy ?? 0, accuracy),
+      attemptsCount: (prevRec?.attemptsCount ?? 0) + 1,
+      completedAt,
+    };
+
+    if (starsEarned >= 1 && levelDef) {
+      if (prevStars === 0) {
+        xpEarned += levelDef.xpReward;
+      }
+      const newStars = Math.max(0, bestStars - prevStars);
+      xpEarned += newStars * 25;
+
+      const nextLevel = LEVELS.find((l) => l.number === levelDef.number + 1);
+      if (nextLevel && prevStars === 0) {
+        levelUnlockedId = nextLevel.id;
+      }
+
+      // Check chapter / world completion using temporary progress
+      const tempProgress: PlayerProgress = {
+        ...current,
+        levelRecords: nextLevelRecords,
+      };
+      if (!wasChapterDone && isChapterCompleted(levelDef.chapterId, tempProgress)) {
+        const chapter = getChapterById(levelDef.chapterId);
+        if (chapter) {
+          chapterClearedTitle = chapter.title;
+          xpEarned += chapter.chapterBonusXp;
+        }
+      }
+      if (!wasWorldDone && isWorldCompleted(levelDef.worldId, tempProgress)) {
+        const world = getWorldById(levelDef.worldId);
+        if (world) {
+          worldClearedName = world.name;
+          xpEarned += 150;
+        }
+      }
+    }
+  }
+
+  if (mode === 'daily' && dailyKey) {
+    const existing = current.dailyRecords[dailyKey];
+    if (!existing) {
+      const yesterday = getPreviousDailyKey(dailyKey);
+      const hadYesterday = Boolean(current.dailyRecords[yesterday]);
+      currentDailyStreak = hadYesterday ? currentDailyStreak + 1 : 1;
+      longestDailyStreak = Math.max(longestDailyStreak, currentDailyStreak);
+      xpEarned += 60;
+    }
+    nextDailyRecords[dailyKey] = {
+      dailyKey,
+      score: Math.max(existing?.score ?? 0, totalScore),
+      correctCount: Math.max(existing?.correctCount ?? 0, correctCount),
+      totalCount,
+      timeMs: existing ? Math.min(existing.timeMs, totalTimeMs) : totalTimeMs,
+      completedAt,
+    };
+  }
+
+  if (mode === 'blitz') {
+    blitzRunsPlayed += 1;
+    blitzBestScore = Math.max(blitzBestScore, totalScore);
+    blitzBestSolved = Math.max(blitzBestSolved, correctCount);
+  }
+
+  const interimProgress: PlayerProgress = {
+    ...current,
+    version: 2,
+    xp: current.xp + xpEarned,
+    totalPuzzlesSolved: current.totalPuzzlesSolved + correctCount,
+    totalPuzzlesPlayed: current.totalPuzzlesPlayed + totalCount,
+    totalScore: current.totalScore + totalScore,
+    bestSessionScore: Math.max(current.bestSessionScore, totalScore),
+    currentDailyStreak,
+    longestDailyStreak,
+    dailyRecords: nextDailyRecords,
+    levelRecords: nextLevelRecords,
+    solvedPuzzleIds: Array.from(solvedSet),
+    blitzBestScore,
+    blitzBestSolved,
+    blitzRunsPlayed,
+    familyStats: nextFamilyStats,
+    lastPlayedAt: completedAt,
+  };
+
+  const newlyUnlockedAchievements = evaluateAchievements(
+    interimProgress,
+    mode,
+    correctCount,
+    starsEarned
+  );
+
+  const achievementXp = newlyUnlockedAchievements.reduce((sum, id) => {
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    return sum + (def?.xpBonus ?? 0);
+  }, 0);
+
+  const finalXpEarned = xpEarned + achievementXp;
+  const nextProgress: PlayerProgress = {
+    ...interimProgress,
+    xp: current.xp + finalXpEarned,
+    unlockedAchievements: [...current.unlockedAchievements, ...newlyUnlockedAchievements],
+  };
+
+  const result: SessionResult = {
+    mode,
+    levelId,
+    dailyKey,
+    friendSeed,
+    puzzles,
+    attempts,
+    totalScore,
+    correctCount,
+    totalCount,
+    accuracy,
+    totalTimeMs,
+    bestStreakInSession: bestStreak,
+    starsEarned,
+    xpEarned: finalXpEarned,
+    previousXp: current.xp,
+    newXp: nextProgress.xp,
+    levelUnlockedId,
+    chapterClearedTitle,
+    worldClearedName,
+    newlyUnlockedAchievements,
+    completedAt,
+  };
+
+  return { nextProgress, result };
+}
+
+export function getWorldSummary(worldId: WorldId, progress: PlayerProgress) {
+  const world = WORLDS.find((w) => w.id === worldId)!;
+  const chapters = CHAPTERS.filter((c) => c.worldId === worldId);
+  const levels = LEVELS.filter((l) => l.worldId === worldId);
+  const completedLevels = levels.filter((l) => (progress.levelRecords[l.id]?.stars ?? 0) >= 1).length;
+  const stars = getWorldStars(worldId, progress);
+  const unlocked = isWorldUnlocked(worldId, progress);
+  const completed = isWorldCompleted(worldId, progress);
+
+  return {
+    world,
+    chapters,
+    levels,
+    completedLevels,
+    totalLevels: levels.length,
+    starsEarned: stars.earned,
+    starsMax: stars.max,
+    unlocked,
+    completed,
+  };
+}

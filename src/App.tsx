@@ -1,9 +1,13 @@
+import { BottomNav } from './components/BottomNav';
 import { SettingsSheet } from './components/SettingsSheet';
 import { TopBar } from './components/TopBar';
 import { useOutlierGame } from './hooks/useOutlierGame';
+import { BlitzScreen } from './screens/BlitzScreen';
+import { CompletionScreen } from './screens/CompletionScreen';
+import { DailyScreen } from './screens/DailyScreen';
 import { GameplayScreen } from './screens/GameplayScreen';
-import { HomeScreen } from './screens/HomeScreen';
-import { ResultsScreen } from './screens/ResultsScreen';
+import { JourneyMapScreen } from './screens/JourneyMapScreen';
+import { MasteryScreen } from './screens/MasteryScreen';
 
 export function App() {
   const game = useOutlierGame();
@@ -14,52 +18,99 @@ export function App() {
     });
   };
 
+  const handleReplayLast = () => {
+    if (!game.lastResult) return;
+    if (game.lastResult.mode === 'journey' && game.lastResult.levelId) {
+      game.startLevel(game.lastResult.levelId);
+    } else if (game.lastResult.mode === 'daily') {
+      game.startDaily();
+    } else if (game.lastResult.mode === 'blitz') {
+      game.startBlitz();
+    } else if (game.lastResult.mode === 'friend' && game.lastResult.friendSeed) {
+      game.startFriendChallenge(game.lastResult.friendSeed);
+    }
+  };
+
   return (
     <div className="min-h-[100dvh] w-full">
       {game.screen !== 'playing' && (
         <TopBar
           preferences={game.preferences}
-          dailyStreak={game.progress.currentDailyStreak}
+          progress={game.progress}
           onToggleTheme={handleToggleTheme}
           onOpenSettings={() => game.setSettingsOpen(true)}
-          onLogoClick={game.goHome}
+          onLogoClick={() => game.exitToHub('journey')}
         />
       )}
 
-      {game.screen === 'home' && (
-        <HomeScreen
-          progress={game.progress}
-          preferences={game.preferences}
-          dailyKey={game.dailyKey}
-          isDailyCompletedToday={game.isDailyCompletedToday}
-          onStartMode={game.startSession}
-        />
+      {game.screen === 'hub' && (
+        <>
+          {game.activeTab === 'journey' && (
+            <JourneyMapScreen
+              progress={game.progress}
+              preferences={game.preferences}
+              selectedWorldId={game.selectedWorldId}
+              onSelectWorld={game.setSelectedWorldId}
+              onStartLevel={game.startLevel}
+            />
+          )}
+
+          {game.activeTab === 'daily' && (
+            <DailyScreen
+              progress={game.progress}
+              dailyKey={game.dailyKey}
+              onStartDaily={game.startDaily}
+            />
+          )}
+
+          {game.activeTab === 'blitz' && (
+            <BlitzScreen progress={game.progress} onStartBlitz={game.startBlitz} />
+          )}
+
+          {game.activeTab === 'mastery' && (
+            <MasteryScreen
+              progress={game.progress}
+              onStartFriendChallenge={game.startFriendChallenge}
+            />
+          )}
+
+          <BottomNav
+            activeTab={game.activeTab}
+            hasPendingDaily={!game.isDailyCompletedToday}
+            onSelectTab={game.setActiveTab}
+          />
+        </>
       )}
 
       {game.screen === 'playing' && game.currentPuzzle && (
         <GameplayScreen
           mode={game.mode}
+          levelId={game.activeLevelId}
+          friendSeed={game.activeFriendSeed}
           puzzles={game.puzzles}
           currentPuzzle={game.currentPuzzle}
           currentIndex={game.currentIndex}
           attempts={game.attempts}
           sessionScore={game.sessionScore}
           currentStreak={game.currentStreak}
+          blitzSecondsLeft={game.blitzSecondsLeft}
           feedback={game.feedback}
           reduceMotion={game.preferences.reduceMotion}
           onSelectOption={game.selectOption}
           onAdvance={game.advancePuzzle}
-          onExit={game.goHome}
+          onExit={() => game.exitToHub()}
           onOpenSettings={() => game.setSettingsOpen(true)}
         />
       )}
 
-      {game.screen === 'results' && game.lastResult && (
-        <ResultsScreen
+      {game.screen === 'completion' && game.lastResult && (
+        <CompletionScreen
           result={game.lastResult}
+          progress={game.progress}
           reduceMotion={game.preferences.reduceMotion}
-          onReplay={game.startSession}
-          onGoHome={game.goHome}
+          onNextLevel={game.startLevel}
+          onReplay={handleReplayLast}
+          onBackToMap={() => game.exitToHub('journey')}
         />
       )}
 

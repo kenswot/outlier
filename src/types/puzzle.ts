@@ -1,15 +1,30 @@
-export type PuzzleFamily = 'SEE' | 'THINK' | 'CRACK';
+export type WorldId =
+  | 'observation'
+  | 'connections'
+  | 'logic'
+  | 'patterns'
+  | 'deception'
+  | 'mastery';
+
+export type PuzzleFamily = 'SEE' | 'THINK' | 'LOGIC' | 'CRACK' | 'TWIST';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
-export type GameMode = 'quick' | 'daily' | 'SEE' | 'THINK' | 'CRACK';
+export type GameMode = 'journey' | 'daily' | 'blitz' | 'friend';
 
-export type PuzzleLayout = 'grid-2x2' | 'optical-3x3' | 'word-stack' | 'sequence-rail';
+export type NavTab = 'journey' | 'daily' | 'blitz' | 'mastery';
+
+export type PuzzleLayout =
+  | 'grid-2x2'
+  | 'optical-3x3'
+  | 'word-stack'
+  | 'sequence-rail'
+  | 'clue-elimination';
 
 export type SeeVisualSpec =
   | {
       kind: 'field-wedge';
-      rotation: number; // degrees
+      rotation: number;
     }
   | {
       kind: 'polygon';
@@ -23,7 +38,7 @@ export type SeeVisualSpec =
     }
   | {
       kind: 'concentric-rings';
-      colors: [string, string, string]; // outer, middle, inner token keys
+      colors: [string, string, string];
     }
   | {
       kind: 'overlap-pair';
@@ -34,28 +49,130 @@ export type SeeVisualSpec =
       kind: 'orbit-dial';
       direction: 'cw' | 'ccw';
       startAngle: number;
+    }
+  | {
+      kind: 'dot-grid';
+      dots: Array<[number, number]>;
+    }
+  | {
+      kind: 'bars-rhythm';
+      heights: [number, number, number, number]; // 1..4
+    }
+  | {
+      kind: 'field-shape';
+      shape: 'circle' | 'square' | 'diamond' | 'triangle';
+      fill: 'solid' | 'ring';
+      rotation?: number;
+    }
+  | {
+      kind: 'clock-dial';
+      hour: number; // 1..12
+      minute: number; // 0..59
     };
 
 export interface PuzzleOption {
   id: string;
-  label: string; // Accessible label & primary display text (for THINK / CRACK)
+  label: string;
   sublabel?: string;
-  proofLabel?: string; // Compact visual proof revealed right on the tile/node after selection
-  visual?: SeeVisualSpec; // Required for SEE puzzles
+  proofLabel?: string;
+  visual?: SeeVisualSpec;
 }
 
 export interface Puzzle {
   id: string;
+  worldId: WorldId;
   family: PuzzleFamily;
   layout: PuzzleLayout;
   type: string;
   difficulty: Difficulty;
   prompt: string;
+  premise?: string; // Optional logical rule or scenario box for clue-elimination & twist puzzles
   options: PuzzleOption[];
-  correctOptionIds: string[]; // Supports single or explicitly multiple valid answers
-  preserveOrder?: boolean; // True for sequences where positional order is the rule
+  correctOptionIds: string[];
+  preserveOrder?: boolean;
   explanation: string;
-  ruleTag: string; // Short 2-3 word label shown on discovery
+  ruleTag: string;
+}
+
+export interface LevelDefinition {
+  id: string; // e.g. 'w1-c1-l1'
+  number: number; // 1..24
+  worldId: WorldId;
+  chapterId: string;
+  title: string;
+  subtitle: string;
+  difficulty: Difficulty;
+  puzzleIds: string[];
+  xpReward: number;
+}
+
+export interface ChapterDefinition {
+  id: string;
+  worldId: WorldId;
+  index: number; // 1 or 2
+  title: string;
+  subtitle: string;
+  levelIds: string[];
+  chapterBonusXp: number;
+}
+
+export interface WorldDefinition {
+  id: WorldId;
+  index: number; // 1..6
+  name: string;
+  subtitle: string;
+  description: string;
+  accentVar: string;
+  softVar: string;
+  unlockStarsRequired: number;
+  previousWorldId?: WorldId;
+  chapterIds: string[];
+}
+
+export interface LevelRecord {
+  levelId: string;
+  stars: number; // 0..3
+  bestScore: number;
+  bestAccuracy: number; // 0..100
+  attemptsCount: number;
+  completedAt: string;
+}
+
+export interface DailyRecord {
+  dailyKey: string;
+  score: number;
+  correctCount: number;
+  totalCount: number;
+  timeMs: number;
+  completedAt: string;
+}
+
+export type AchievementId =
+  | 'first-discovery'
+  | 'sharp-eye'
+  | 'pattern-hunter'
+  | 'logic-master'
+  | 'perfect-run'
+  | 'seven-day-streak'
+  | 'blitz-runner'
+  | 'world-explorer'
+  | 'outlier-elite';
+
+export interface AchievementDefinition {
+  id: AchievementId;
+  title: string;
+  description: string;
+  xpBonus: number;
+  iconName:
+    | 'sparkles'
+    | 'eye'
+    | 'hash'
+    | 'brain'
+    | 'award'
+    | 'flame'
+    | 'zap'
+    | 'compass'
+    | 'crown';
 }
 
 export interface PuzzleAttempt {
@@ -70,15 +187,26 @@ export interface PuzzleAttempt {
 
 export interface SessionResult {
   mode: GameMode;
+  levelId?: string;
   dailyKey?: string;
+  friendSeed?: string;
+  puzzles: Puzzle[];
   attempts: PuzzleAttempt[];
   totalScore: number;
   correctCount: number;
   totalCount: number;
-  accuracy: number; // 0..100 integer
+  accuracy: number;
   totalTimeMs: number;
   bestStreakInSession: number;
-  completedAt: string; // ISO timestamp
+  starsEarned: number; // 0..3 for Journey
+  xpEarned: number;
+  previousXp: number;
+  newXp: number;
+  levelUnlockedId?: string;
+  chapterClearedTitle?: string;
+  worldClearedName?: string;
+  newlyUnlockedAchievements: AchievementId[];
+  completedAt: string;
 }
 
 export interface FamilyStats {
@@ -87,14 +215,21 @@ export interface FamilyStats {
 }
 
 export interface PlayerProgress {
+  version: 2;
+  xp: number;
   totalPuzzlesSolved: number;
   totalPuzzlesPlayed: number;
   totalScore: number;
   bestSessionScore: number;
   currentDailyStreak: number;
   longestDailyStreak: number;
-  completedDailyKeys: string[]; // YYYY-MM-DD
+  dailyRecords: Record<string, DailyRecord>;
+  levelRecords: Record<string, LevelRecord>;
+  unlockedAchievements: AchievementId[];
   solvedPuzzleIds: string[];
+  blitzBestScore: number;
+  blitzBestSolved: number;
+  blitzRunsPlayed: number;
   familyStats: Record<PuzzleFamily, FamilyStats>;
   lastPlayedAt: string | null;
 }

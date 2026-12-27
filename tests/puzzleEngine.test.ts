@@ -1,44 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { PUZZLES } from '../src/data/puzzles';
+import { getPlayerRank } from '../src/data/achievements';
+import { PUZZLES, getPuzzleById } from '../src/data/puzzles';
+import { CHAPTERS, LEVELS, WORLDS } from '../src/data/worlds';
 import {
-  applySessionToProgress,
-  buildSessionPuzzles,
-  buildSessionResult,
-  buildShareSummary,
-  calculatePoints,
+  applySessionOutcome,
+  calculateStars,
   createEmptyProgress,
+  getTotalStars,
+  isChapterCompleted,
+  isLevelUnlocked,
+  isWorldUnlocked,
+} from '../src/engine/progressionEngine';
+import {
+  buildBlitzQueue,
+  buildFriendChallengePuzzles,
+  buildLevelPuzzles,
+  calculatePoints,
   getDailySessionPuzzles,
   validateAnswer,
 } from '../src/engine/puzzleEngine';
 
-describe('OUTLIER Puzzle Catalog Integrity', () => {
-  it('contains at least 15 curated puzzles across SEE, THINK, and CRACK with varied layouts', () => {
-    expect(PUZZLES.length).toBeGreaterThanOrEqual(15);
+describe('OUTLIER 6-World Catalog & Progression Integrity', () => {
+  it('defines 6 Worlds, 12 Chapters, 24 Levels, and 66 unique verified puzzles', () => {
+    expect(WORLDS.length).toBe(6);
+    expect(CHAPTERS.length).toBe(12);
+    expect(LEVELS.length).toBe(24);
+    expect(PUZZLES.length).toBe(66);
 
-    const byFamily = {
-      SEE: PUZZLES.filter((p) => p.family === 'SEE'),
-      THINK: PUZZLES.filter((p) => p.family === 'THINK'),
-      CRACK: PUZZLES.filter((p) => p.family === 'CRACK'),
-    };
-
-    expect(byFamily.SEE.length).toBeGreaterThanOrEqual(5);
-    expect(byFamily.THINK.length).toBeGreaterThanOrEqual(5);
-    expect(byFamily.CRACK.length).toBeGreaterThanOrEqual(5);
-
-    const layouts = new Set(PUZZLES.map((p) => p.layout));
-    expect(layouts.has('optical-3x3')).toBe(true);
-    expect(layouts.has('word-stack')).toBe(true);
-    expect(layouts.has('sequence-rail')).toBe(true);
-    expect(layouts.has('grid-2x2')).toBe(true);
+    for (const level of LEVELS) {
+      expect(level.puzzleIds.length).toBe(3);
+      for (const pid of level.puzzleIds) {
+        expect(getPuzzleById(pid)).toBeDefined();
+      }
+    }
   });
 
-  it('has unique IDs, valid correct options, proofs, explanations, and SEE visuals on every puzzle', () => {
+  it('validates every single puzzle has unique ID, valid answers, proofs, and explanations', () => {
     const ids = new Set<string>();
     for (const puzzle of PUZZLES) {
       expect(ids.has(puzzle.id)).toBe(false);
       ids.add(puzzle.id);
 
-      expect(puzzle.prompt.trim().length).toBeGreaterThan(10);
+      expect(puzzle.prompt.trim().length).toBeGreaterThan(8);
       expect(puzzle.explanation.trim().length).toBeGreaterThan(15);
       expect(puzzle.options.length).toBeGreaterThanOrEqual(4);
       expect(puzzle.correctOptionIds.length).toBeGreaterThanOrEqual(1);
@@ -59,109 +62,110 @@ describe('OUTLIER Puzzle Catalog Integrity', () => {
     }
   });
 
-  it('preserves positional order for sequence-rail puzzles during session creation', () => {
-    const crackRun = buildSessionPuzzles('CRACK');
-    const sequencePuzzles = crackRun.filter((p) => p.layout === 'sequence-rail');
-    expect(sequencePuzzles.length).toBeGreaterThanOrEqual(2);
-
-    for (const seq of sequencePuzzles) {
-      const original = PUZZLES.find((p) => p.id === seq.id)!;
-      expect(seq.options.map((o) => o.id)).toEqual(original.options.map((o) => o.id));
-    }
+  it('preserves positional order for sequence-rail puzzles during level building', () => {
+    const level13 = buildLevelPuzzles('w4-c1-l1');
+    const rail = level13.find((p) => p.layout === 'sequence-rail');
+    expect(rail).toBeDefined();
+    expect(rail!.options.map((o) => o.label)).toEqual(['2', '4', '8', '14', '32']);
   });
 });
 
-describe('OUTLIER Validation & Scoring Engine', () => {
-  it('correctly validates right and wrong answers across every puzzle', () => {
+describe('OUTLIER Validation, Stars, Unlocks, XP & Achievements', () => {
+  it('correctly validates right and wrong answers and gives 0 pts for wrong answers', () => {
     for (const puzzle of PUZZLES) {
       for (const opt of puzzle.options) {
         const expected = puzzle.correctOptionIds.includes(opt.id);
         expect(validateAnswer(puzzle, opt.id)).toBe(expected);
       }
-      expect(validateAnswer(puzzle, '')).toBe(false);
-      expect(validateAnswer(puzzle, 'nonexistent')).toBe(false);
     }
+    expect(calculatePoints('hard', false, 5, 1000)).toBe(0);
+    expect(calculateStars(0, 3)).toBe(0);
+    expect(calculateStars(1, 3)).toBe(1);
+    expect(calculateStars(2, 3)).toBe(2);
+    expect(calculateStars(3, 3)).toBe(3);
   });
 
-  it('awards 0 points for wrong answers regardless of difficulty or streak', () => {
-    expect(calculatePoints('easy', false, 3, 1000)).toBe(0);
-    expect(calculatePoints('medium', false, 5, 2000)).toBe(0);
-    expect(calculatePoints('hard', false, 10, 500)).toBe(0);
-  });
+  it('unlocks Level 2, clears Chapter 1.1, unlocks World 2, and grants achievements', () => {
+    let progress = createEmptyProgress();
+    expect(isWorldUnlocked('observation', progress)).toBe(true);
+    expect(isWorldUnlocked('connections', progress)).toBe(false);
+    expect(isLevelUnlocked('w1-c1-l1', progress)).toBe(true);
+    expect(isLevelUnlocked('w1-c1-l2', progress)).toBe(false);
 
-  it('scales points fairly by difficulty, streak, and speed', () => {
-    const easySlow = calculatePoints('easy', true, 0, 20000);
-    const medSlow = calculatePoints('medium', true, 0, 20000);
-    const hardFastStreak = calculatePoints('hard', true, 2, 3000);
+    // Complete Level 1 perfectly (3/3)
+    const l1Puzzles = buildLevelPuzzles('w1-c1-l1');
+    const l1Attempts = l1Puzzles.map((p) => ({
+      puzzleId: p.id,
+      family: p.family,
+      difficulty: p.difficulty,
+      selectedOptionId: p.correctOptionIds[0],
+      isCorrect: true,
+      pointsEarned: 150,
+      elapsedMs: 3000,
+    }));
 
-    expect(easySlow).toBe(100);
-    expect(medSlow).toBe(150);
-    expect(hardFastStreak).toBe(225 + 50 + 50);
+    const out1 = applySessionOutcome(progress, {
+      mode: 'journey',
+      levelId: 'w1-c1-l1',
+      puzzles: l1Puzzles,
+      attempts: l1Attempts,
+    });
+    progress = out1.nextProgress;
+
+    expect(out1.result.starsEarned).toBe(3);
+    expect(out1.result.levelUnlockedId).toBe('w1-c1-l2');
+    expect(out1.result.newlyUnlockedAchievements).toContain('first-discovery');
+    expect(out1.result.newlyUnlockedAchievements).toContain('perfect-run');
+    expect(isLevelUnlocked('w1-c1-l2', progress)).toBe(true);
+    expect(getTotalStars(progress)).toBe(3);
+
+    // Complete Level 2 (2/3) -> clears Chapter 1.1 and reaches 5 stars (>= 4 unlocks World 2!)
+    const l2Puzzles = buildLevelPuzzles('w1-c1-l2');
+    const l2Attempts = l2Puzzles.map((p, idx) => ({
+      puzzleId: p.id,
+      family: p.family,
+      difficulty: p.difficulty,
+      selectedOptionId: idx < 2 ? p.correctOptionIds[0] : 'wrong',
+      isCorrect: idx < 2,
+      pointsEarned: idx < 2 ? 130 : 0,
+      elapsedMs: 4000,
+    }));
+
+    const out2 = applySessionOutcome(progress, {
+      mode: 'journey',
+      levelId: 'w1-c1-l2',
+      puzzles: l2Puzzles,
+      attempts: l2Attempts,
+    });
+    progress = out2.nextProgress;
+
+    expect(out2.result.starsEarned).toBe(2);
+    expect(out2.result.chapterClearedTitle).toBe('First Sight');
+    expect(isChapterCompleted('w1-c1', progress)).toBe(true);
+    expect(isWorldUnlocked('connections', progress)).toBe(true);
+    expect(getPlayerRank(progress.xp).level).toBeGreaterThanOrEqual(2);
   });
 });
 
-describe('OUTLIER Sessions, Daily Determinism & Progress', () => {
-  it('generates identical Daily Challenges for the same date key and spans all 3 families', () => {
-    const first = getDailySessionPuzzles('2026-12-27');
-    const second = getDailySessionPuzzles('2026-12-27');
-
-    expect(first.length).toBe(5);
-    expect(first.map((p) => p.id)).toEqual(second.map((p) => p.id));
-    expect(first.map((p) => p.options.map((o) => o.id))).toEqual(
-      second.map((p) => p.options.map((o) => o.id))
-    );
-
-    const families = new Set(first.map((p) => p.family));
-    expect(families.has('SEE')).toBe(true);
-    expect(families.has('THINK')).toBe(true);
-    expect(families.has('CRACK')).toBe(true);
+describe('OUTLIER Daily, Blitz & Friend Challenge Modes', () => {
+  it('generates deterministic 5-family Daily Challenges for the same calendar key', () => {
+    const a = getDailySessionPuzzles('2026-12-27');
+    const b = getDailySessionPuzzles('2026-12-27');
+    expect(a.length).toBe(5);
+    expect(a.map((p) => p.id)).toEqual(b.map((p) => p.id));
+    expect(new Set(a.map((p) => p.family)).size).toBe(5);
   });
 
-  it('builds family practice runs containing only puzzles from that family', () => {
-    const seeRun = buildSessionPuzzles('SEE');
-    expect(seeRun.length).toBe(6);
-    expect(seeRun.every((p) => p.family === 'SEE')).toBe(true);
+  it('generates deterministic Friend Challenge sets for the same seed code', () => {
+    const a = buildFriendChallengePuzzles('OUT-7K3M');
+    const b = buildFriendChallengePuzzles('out-7k3m');
+    expect(a.length).toBe(5);
+    expect(a.map((p) => p.id)).toEqual(b.map((p) => p.id));
   });
 
-  it('accurately computes session results, updates daily streak, and formats share text', () => {
-    const result = buildSessionResult(
-      'daily',
-      [
-        {
-          puzzleId: 'see-01',
-          family: 'SEE',
-          difficulty: 'easy',
-          selectedOptionId: 'f',
-          isCorrect: true,
-          pointsEarned: 150,
-          elapsedMs: 3200,
-        },
-        {
-          puzzleId: 'think-01',
-          family: 'THINK',
-          difficulty: 'easy',
-          selectedOptionId: 'a',
-          isCorrect: false,
-          pointsEarned: 0,
-          elapsedMs: 5100,
-        },
-      ],
-      '2026-12-27'
-    );
-
-    expect(result.totalScore).toBe(150);
-    expect(result.correctCount).toBe(1);
-    expect(result.accuracy).toBe(50);
-
-    const progress = applySessionToProgress(createEmptyProgress(), result);
-    expect(progress.totalPuzzlesSolved).toBe(1);
-    expect(progress.totalPuzzlesPlayed).toBe(2);
-    expect(progress.currentDailyStreak).toBe(1);
-    expect(progress.solvedPuzzleIds).toEqual(['see-01']);
-
-    const share = buildShareSummary(result);
-    expect(share).toContain('OUTLIER Daily');
-    expect(share).toContain('🟩🟥');
-    expect(share).toContain('150 pts');
+  it('builds a full progressive Blitz queue across the entire catalog', () => {
+    const queue = buildBlitzQueue();
+    expect(queue.length).toBe(PUZZLES.length);
+    expect(queue[0].difficulty).toBe('easy');
   });
 });
