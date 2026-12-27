@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Flame, SlidersHorizontal } from 'lucide-react';
-import { FeedbackBanner } from '../components/FeedbackBanner';
-import { PuzzleTile, type TileVisualState } from '../components/PuzzleTile';
+import { DiscoverySheet } from '../components/DiscoverySheet';
+import { PuzzleStage } from '../components/stages/PuzzleStage';
 import type { ActiveFeedback } from '../hooks/useOutlierGame';
 import type { Difficulty, GameMode, Puzzle, PuzzleAttempt, PuzzleFamily } from '../types/puzzle';
 
@@ -49,7 +49,7 @@ export function GameplayScreen({
   onExit,
   onOpenSettings,
 }: GameplayScreenProps) {
-  // Keyboard controls: 1-4 to pick an option, Enter/Space to advance once revealed
+  // Keyboard controls for desktop players (1-9 for options, Enter/Space to advance)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -78,27 +78,16 @@ export function GameplayScreen({
   const familyStyle = FAMILY_STYLE[currentPuzzle.family];
   const diffMeta = DIFFICULTY_META[currentPuzzle.difficulty];
 
-  const getTileState = (optionId: string): TileVisualState => {
-    if (!feedback) return 'idle';
-    const isCorrectOption = currentPuzzle.correctOptionIds.includes(optionId);
-    const isSelected = feedback.selectedOptionId === optionId;
-
-    if (isSelected && feedback.isCorrect) return 'correct';
-    if (isSelected && !feedback.isCorrect) return 'incorrect';
-    if (!feedback.isCorrect && isCorrectOption) return 'reveal-correct';
-    return 'dimmed';
-  };
-
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-xl flex-col px-5 pt-4 pb-10">
-      {/* Compact Gameplay Header */}
+    <div className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col justify-between px-5 pt-4 pb-6">
+      {/* Compact Top HUD */}
       <header className="flex items-center justify-between gap-3">
         <button
           id="exit-gameplay-btn"
           type="button"
           onClick={onExit}
           aria-label="Back to home"
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors"
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)',
@@ -108,7 +97,7 @@ export function GameplayScreen({
           <ArrowLeft className="h-4 w-4" />
         </button>
 
-        {/* Session Progress Segments */}
+        {/* Session Progress Track */}
         <div
           className="flex flex-1 items-center justify-center gap-1.5"
           aria-label={`Puzzle ${currentIndex + 1} of ${puzzles.length}`}
@@ -125,17 +114,17 @@ export function GameplayScreen({
             return (
               <span
                 key={p.id}
-                className="h-1.5 flex-1 max-w-10 rounded-full transition-colors duration-200"
+                className="h-1.5 flex-1 max-w-9 rounded-full transition-colors duration-200"
                 style={{ backgroundColor: bg }}
               />
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {currentStreak >= 2 && (
             <span
-              className="font-mono-num inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold"
+              className="font-mono-num inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-xs font-semibold"
               style={{
                 backgroundColor: 'var(--accent-primary-soft)',
                 color: 'var(--accent-primary)',
@@ -146,7 +135,11 @@ export function GameplayScreen({
               {currentStreak}
             </span>
           )}
-          <span
+          <motion.span
+            key={sessionScore}
+            initial={reduceMotion ? false : { scale: 1.12 }}
+            animate={{ scale: 1 }}
+            transition={{ duration: 0.18 }}
             id="session-score-badge"
             className="font-mono-num rounded-full border px-2.5 py-1 text-xs font-semibold"
             style={{
@@ -155,8 +148,8 @@ export function GameplayScreen({
               color: 'var(--ink-primary)',
             }}
           >
-            {sessionScore} pts
-          </span>
+            {sessionScore}
+          </motion.span>
           <button
             id="gameplay-settings-btn"
             type="button"
@@ -174,22 +167,22 @@ export function GameplayScreen({
         </div>
       </header>
 
-      {/* Active Puzzle Board */}
-      <main className="mt-6 flex flex-1 flex-col">
+      {/* Center Stage: Prompt + Purpose-Built Puzzle Board */}
+      <main className="my-auto flex flex-col py-5">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentPuzzle.id}
-            initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
+            initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
+            exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -10 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="flex flex-1 flex-col"
+            className="flex flex-col"
           >
-            {/* Meta Row: Family + Difficulty + Counter */}
+            {/* Family & Difficulty Context */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span
-                  className="rounded-lg px-2.5 py-1 text-xs font-bold tracking-[0.08em]"
+                  className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-[0.1em]"
                   style={{ backgroundColor: familyStyle.bg, color: familyStyle.color }}
                 >
                   {currentPuzzle.family}
@@ -221,54 +214,46 @@ export function GameplayScreen({
               </span>
             </div>
 
-            {/* Puzzle Prompt */}
-            <h1 className="font-display mt-3.5 text-2xl leading-snug font-semibold tracking-tight sm:text-[28px]">
+            {/* Sharp Editorial Prompt */}
+            <h1 className="font-display mt-3 mb-5 text-[24px] leading-[1.2] font-semibold tracking-tight sm:text-[28px]">
               {currentPuzzle.prompt}
             </h1>
 
-            {/* 2x2 Tactile Tile Grid */}
-            <div
-              className="mt-6 grid grid-cols-2 gap-3.5 sm:gap-4"
-              role="group"
-              aria-label="Puzzle choices"
-            >
-              {currentPuzzle.options.map((option, idx) => (
-                <PuzzleTile
-                  key={option.id}
-                  option={option}
-                  family={currentPuzzle.family}
-                  index={idx}
-                  state={getTileState(option.id)}
-                  disabled={Boolean(feedback)}
-                  reduceMotion={reduceMotion}
-                  onSelect={onSelectOption}
-                />
-              ))}
-            </div>
-
-            {/* Subtle helper hint before selection */}
-            {!feedback && (
-              <p
-                className="mt-5 text-center text-xs"
-                style={{ color: 'var(--ink-muted)' }}
-              >
-                Tap the outlier—or press <span className="font-mono-num">1–4</span> on your keyboard.
-              </p>
-            )}
-
-            {/* Answer Feedback & Explanation */}
-            {feedback && (
-              <FeedbackBanner
-                puzzle={currentPuzzle}
-                feedback={feedback}
-                isLastPuzzle={currentIndex === puzzles.length - 1}
-                reduceMotion={reduceMotion}
-                onContinue={onAdvance}
-              />
-            )}
+            {/* Adaptive Family Stage */}
+            <PuzzleStage
+              puzzle={currentPuzzle}
+              feedback={feedback}
+              reduceMotion={reduceMotion}
+              onSelectOption={onSelectOption}
+            />
           </motion.div>
         </AnimatePresence>
       </main>
+
+      {/* Bottom Thumb-Zone Dock: Discovery Sheet on reveal, calm prompt before selection */}
+      <footer className="min-h-[56px] flex items-end">
+        {feedback ? (
+          <DiscoverySheet
+            puzzle={currentPuzzle}
+            feedback={feedback}
+            isLastPuzzle={currentIndex === puzzles.length - 1}
+            reduceMotion={reduceMotion}
+            onContinue={onAdvance}
+          />
+        ) : (
+          <div className="flex w-full items-center justify-center px-1 pb-1 sm:justify-between">
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
+              Tap what doesn&apos;t belong
+            </span>
+            <span
+              className="hidden text-xs sm:inline"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              Keys <span className="font-mono-num">1–{currentPuzzle.options.length}</span>
+            </span>
+          </div>
+        )}
+      </footer>
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import { Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import { Flame, Moon, SlidersHorizontal, Sun } from 'lucide-react';
 import type { PlayerPreferences } from '../types/puzzle';
 
 interface TopBarProps {
   preferences: PlayerPreferences;
+  dailyStreak?: number;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onLogoClick?: () => void;
@@ -21,19 +22,20 @@ export function BrandMark({ size = 24 }: { size?: number }) {
       <rect x="2" y="2" width="10" height="10" rx="2.5" fill="var(--ink-primary)" />
       <rect x="16" y="2" width="10" height="10" rx="2.5" fill="var(--ink-primary)" />
       <rect x="2" y="16" width="10" height="10" rx="2.5" fill="var(--ink-primary)" />
-      <circle cx="21" cy="21" r="5.2" fill="var(--accent-primary)" />
+      <circle cx="21" cy="21" r="5.3" fill="var(--accent-primary)" />
     </svg>
   );
 }
 
 export function TopBar({
   preferences,
+  dailyStreak = 0,
   onToggleTheme,
   onOpenSettings,
   onLogoClick,
 }: TopBarProps) {
   return (
-    <header className="mx-auto flex w-full max-w-xl items-center justify-between px-5 pt-5 pb-2">
+    <header className="mx-auto flex w-full max-w-lg items-center justify-between px-5 pt-4 pb-1">
       <button
         type="button"
         onClick={onLogoClick}
@@ -41,10 +43,25 @@ export function TopBar({
         aria-label="OUTLIER Home"
       >
         <BrandMark size={24} />
-        <span className="font-display text-lg font-bold tracking-[0.04em]">OUTLIER</span>
+        <span className="font-display text-lg font-bold tracking-[0.06em]">OUTLIER</span>
       </button>
 
       <div className="flex items-center gap-2">
+        {dailyStreak > 0 && (
+          <span
+            className="font-mono-num inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--ink-primary)',
+            }}
+            title="Current daily streak"
+          >
+            <Flame className="h-3.5 w-3.5" style={{ color: 'var(--accent-primary)' }} />
+            {dailyStreak}
+          </span>
+        )}
+
         <button
           id="quick-theme-toggle"
           type="button"

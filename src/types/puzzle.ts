@@ -4,21 +4,22 @@ export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export type GameMode = 'quick' | 'daily' | 'SEE' | 'THINK' | 'CRACK';
 
+export type PuzzleLayout = 'grid-2x2' | 'optical-3x3' | 'word-stack' | 'sequence-rail';
+
 export type SeeVisualSpec =
+  | {
+      kind: 'field-wedge';
+      rotation: number; // degrees
+    }
   | {
       kind: 'polygon';
       sides: number;
       rotation: number;
-      accent?: boolean;
     }
   | {
       kind: 'asymmetric-glyph';
       rotation: number;
       mirrored: boolean;
-    }
-  | {
-      kind: 'dot-grid';
-      dots: Array<[number, number]>; // 0..2 coordinates on a 3x3 grid
     }
   | {
       kind: 'concentric-rings';
@@ -37,21 +38,24 @@ export type SeeVisualSpec =
 
 export interface PuzzleOption {
   id: string;
-  label: string; // Accessible label & text display (for THINK / CRACK)
-  sublabel?: string; // Optional secondary notation
+  label: string; // Accessible label & primary display text (for THINK / CRACK)
+  sublabel?: string;
+  proofLabel?: string; // Compact visual proof revealed right on the tile/node after selection
   visual?: SeeVisualSpec; // Required for SEE puzzles
 }
 
 export interface Puzzle {
   id: string;
   family: PuzzleFamily;
+  layout: PuzzleLayout;
   type: string;
   difficulty: Difficulty;
   prompt: string;
   options: PuzzleOption[];
   correctOptionIds: string[]; // Supports single or explicitly multiple valid answers
+  preserveOrder?: boolean; // True for sequences where positional order is the rule
   explanation: string;
-  ruleTag: string; // Short 2-3 word label shown after reveal, e.g. "Side Count"
+  ruleTag: string; // Short 2-3 word label shown on discovery
 }
 
 export interface PuzzleAttempt {

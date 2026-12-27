@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, CheckCircle2, Home, RotateCcw, Share2, XCircle } from 'lucide-react';
+import { Check, Home, RotateCcw, Share2 } from 'lucide-react';
 import { PUZZLES } from '../data/puzzles';
 import {
   buildShareSummary,
@@ -20,24 +20,24 @@ function getPerformanceHeadline(accuracy: number): { title: string; subtitle: st
   if (accuracy === 100) {
     return {
       title: 'Unmistakable eye.',
-      subtitle: 'You spotted every single outlier without a misstep.',
+      subtitle: 'Every single outlier spotted cleanly.',
     };
   }
   if (accuracy >= 80) {
     return {
       title: 'Sharp instincts.',
-      subtitle: 'Strong pattern recognition across the board.',
+      subtitle: 'Strong pattern recognition across the run.',
     };
   }
   if (accuracy >= 60) {
     return {
       title: 'Solid read.',
-      subtitle: 'You caught most of the hidden rules—a few clever traps slipped by.',
+      subtitle: 'You caught most of the hidden rules.',
     };
   }
   return {
     title: 'Good warmup.',
-    subtitle: 'Every missed rule sharpens what you notice next time.',
+    subtitle: 'Every revealed pattern sharpens what you notice next.',
   };
 }
 
@@ -52,10 +52,10 @@ export function ResultsScreen({
 
   const modeLabel =
     result.mode === 'daily' && result.dailyKey
-      ? `Daily Challenge #${getDailyChallengeNumber(result.dailyKey)}`
+      ? `Daily #${getDailyChallengeNumber(result.dailyKey)}`
       : result.mode === 'quick'
         ? 'Quick Run'
-        : `${result.mode} Practice`;
+        : `${result.mode} Focus`;
 
   const handleShare = async () => {
     const summary = buildShareSummary(result);
@@ -64,7 +64,7 @@ export function ResultsScreen({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Clipboard fallback not available
+      // Clipboard fallback unavailable
     }
   };
 
@@ -73,114 +73,126 @@ export function ResultsScreen({
       initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: 'easeOut' }}
-      className="mx-auto w-full max-w-xl px-5 pt-6 pb-12"
+      className="mx-auto flex min-h-[calc(100dvh-60px)] w-full max-w-lg flex-col justify-between px-5 pt-4 pb-8"
     >
-      <div className="text-left">
-        <span
-          className="text-xs font-bold tracking-[0.12em] uppercase"
-          style={{ color: 'var(--accent-primary)' }}
-        >
-          {modeLabel} Complete
-        </span>
-        <h1 className="font-display mt-1.5 text-4xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1.5 text-[15px]" style={{ color: 'var(--ink-secondary)' }}>
-          {subtitle}
-        </p>
-      </div>
-
-      {/* Primary Metrics */}
-      <section
-        className="outlier-card mt-6 grid grid-cols-3 divide-x rounded-2xl py-5"
-        style={{ borderColor: 'var(--border-subtle)' }}
-        aria-label="Run summary"
-      >
-        <div className="px-3 text-center" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div className="font-mono-num text-2xl font-semibold sm:text-3xl" id="results-score">
-            {result.totalScore}
-          </div>
-          <div className="mt-0.5 text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
-            Points
-          </div>
+      <div className="space-y-5">
+        <div>
+          <span
+            className="text-[11px] font-bold tracking-[0.14em] uppercase"
+            style={{ color: 'var(--accent-primary)' }}
+          >
+            {modeLabel} Complete
+          </span>
+          <h1 className="font-display mt-1 text-4xl font-semibold tracking-tight">{title}</h1>
+          <p className="mt-1 text-sm" style={{ color: 'var(--ink-secondary)' }}>
+            {subtitle}
+          </p>
         </div>
 
-        <div className="px-3 text-center" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div className="font-mono-num text-2xl font-semibold sm:text-3xl" id="results-accuracy">
-            {result.accuracy}%
-          </div>
-          <div className="mt-0.5 text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
-            {result.correctCount}/{result.totalCount} Correct
-          </div>
-        </div>
-
-        <div className="px-3 text-center" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div className="font-mono-num text-2xl font-semibold sm:text-3xl" id="results-time">
-            {formatDuration(result.totalTimeMs)}
-          </div>
-          <div className="mt-0.5 text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
-            Time
-          </div>
-        </div>
-      </section>
-
-      {/* Puzzle-by-Puzzle Breakdown */}
-      <section className="mt-6" aria-label="Puzzle breakdown">
-        <h2
-          className="mb-3 text-xs font-bold tracking-[0.12em] uppercase"
-          style={{ color: 'var(--ink-muted)' }}
-        >
-          Round Breakdown
-        </h2>
-        <div className="space-y-2">
-          {result.attempts.map((attempt, idx) => {
-            const puzzle = PUZZLES.find((p) => p.id === attempt.puzzleId);
-            return (
-              <div
-                key={`${attempt.puzzleId}-${idx}`}
-                className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-surface)',
-                }}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {attempt.isCorrect ? (
-                    <CheckCircle2
-                      className="h-4 w-4 shrink-0"
-                      style={{ color: 'var(--state-correct)' }}
-                    />
-                  ) : (
-                    <XCircle
-                      className="h-4 w-4 shrink-0"
-                      style={{ color: 'var(--state-incorrect)' }}
-                    />
-                  )}
-                  <span
-                    className="font-mono-num shrink-0 text-[11px] font-semibold"
-                    style={{ color: 'var(--ink-muted)' }}
-                  >
-                    {attempt.family}
-                  </span>
-                  <span className="truncate text-sm font-medium">
-                    {puzzle?.ruleTag ?? attempt.puzzleId}
-                  </span>
-                </div>
-
+        {/* Shareable Visual Result Artifact Card */}
+        <section className="outlier-card rounded-3xl p-5" aria-label="Run summary">
+          {/* Visual Pattern Mosaic */}
+          <div className="flex items-center justify-between gap-2 pb-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+            <div className="flex items-center gap-2">
+              {result.attempts.map((a, i) => (
                 <span
-                  className="font-mono-num shrink-0 text-xs font-semibold"
+                  key={`${a.puzzleId}-${i}`}
+                  title={`${a.family}: ${a.isCorrect ? 'Correct' : 'Missed'}`}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl text-[10px] font-bold tracking-wider"
                   style={{
-                    color: attempt.isCorrect ? 'var(--state-correct)' : 'var(--ink-muted)',
+                    backgroundColor: a.isCorrect
+                      ? 'var(--state-correct)'
+                      : 'var(--state-incorrect-soft)',
+                    color: a.isCorrect ? 'var(--state-correct-ink)' : 'var(--state-incorrect)',
+                    border: a.isCorrect ? 'none' : '1.5px solid var(--state-incorrect-border)',
                   }}
                 >
-                  {attempt.isCorrect ? `+${attempt.pointsEarned}` : '0'}
+                  {a.family[0]}
                 </span>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+              ))}
+            </div>
+            <span className="font-mono-num text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
+              {result.correctCount}/{result.totalCount}
+            </span>
+          </div>
 
-      {/* Actions */}
-      <div className="mt-7 flex flex-col gap-3">
+          {/* 3-Metric Strip */}
+          <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+            <div>
+              <div className="font-mono-num text-2xl font-semibold sm:text-3xl" id="results-score">
+                {result.totalScore}
+              </div>
+              <div className="text-[11px] font-medium" style={{ color: 'var(--ink-secondary)' }}>
+                Points
+              </div>
+            </div>
+            <div>
+              <div className="font-mono-num text-2xl font-semibold sm:text-3xl" id="results-accuracy">
+                {result.accuracy}%
+              </div>
+              <div className="text-[11px] font-medium" style={{ color: 'var(--ink-secondary)' }}>
+                Accuracy
+              </div>
+            </div>
+            <div>
+              <div className="font-mono-num text-2xl font-semibold sm:text-3xl" id="results-time">
+                {formatDuration(result.totalTimeMs)}
+              </div>
+              <div className="text-[11px] font-medium" style={{ color: 'var(--ink-secondary)' }}>
+                Pace
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Compact Rule Recap */}
+        <section aria-label="Puzzle breakdown">
+          <div className="space-y-1.5">
+            {result.attempts.map((attempt, idx) => {
+              const puzzle = PUZZLES.find((p) => p.id === attempt.puzzleId);
+              return (
+                <div
+                  key={`${attempt.puzzleId}-${idx}`}
+                  className="flex items-center justify-between gap-3 rounded-xl px-3 py-2"
+                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: attempt.isCorrect
+                          ? 'var(--state-correct)'
+                          : 'var(--state-incorrect)',
+                      }}
+                    />
+                    <span
+                      className="font-mono-num shrink-0 text-[10px] font-bold tracking-wider"
+                      style={{ color: 'var(--ink-muted)' }}
+                    >
+                      {attempt.family}
+                    </span>
+                    <span className="truncate text-sm font-medium">
+                      {puzzle?.ruleTag ?? attempt.puzzleId}
+                    </span>
+                  </div>
+
+                  <span
+                    className="font-mono-num shrink-0 text-xs font-semibold"
+                    style={{
+                      color: attempt.isCorrect ? 'var(--state-correct)' : 'var(--ink-muted)',
+                    }}
+                  >
+                    {attempt.isCorrect ? `+${attempt.pointsEarned}` : '—'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Thumb-Zone Actions */}
+      <div className="mt-6 flex flex-col gap-2.5">
         <button
           id="results-play-again-btn"
           type="button"
@@ -191,7 +203,7 @@ export function ResultsScreen({
           <span>{result.mode === 'daily' ? 'Play a Quick Run' : 'Play Again'}</span>
         </button>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             id="results-share-btn"
             type="button"
@@ -206,7 +218,7 @@ export function ResultsScreen({
             ) : (
               <>
                 <Share2 className="h-4 w-4" />
-                <span>Share Result</span>
+                <span>Share Pattern</span>
               </>
             )}
           </button>

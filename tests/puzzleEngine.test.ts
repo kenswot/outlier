@@ -12,7 +12,7 @@ import {
 } from '../src/engine/puzzleEngine';
 
 describe('OUTLIER Puzzle Catalog Integrity', () => {
-  it('contains at least 15 curated puzzles across SEE, THINK, and CRACK', () => {
+  it('contains at least 15 curated puzzles across SEE, THINK, and CRACK with varied layouts', () => {
     expect(PUZZLES.length).toBeGreaterThanOrEqual(15);
 
     const byFamily = {
@@ -24,9 +24,15 @@ describe('OUTLIER Puzzle Catalog Integrity', () => {
     expect(byFamily.SEE.length).toBeGreaterThanOrEqual(5);
     expect(byFamily.THINK.length).toBeGreaterThanOrEqual(5);
     expect(byFamily.CRACK.length).toBeGreaterThanOrEqual(5);
+
+    const layouts = new Set(PUZZLES.map((p) => p.layout));
+    expect(layouts.has('optical-3x3')).toBe(true);
+    expect(layouts.has('word-stack')).toBe(true);
+    expect(layouts.has('sequence-rail')).toBe(true);
+    expect(layouts.has('grid-2x2')).toBe(true);
   });
 
-  it('has unique IDs, valid correct options, explanations, and SEE visuals on every puzzle', () => {
+  it('has unique IDs, valid correct options, proofs, explanations, and SEE visuals on every puzzle', () => {
     const ids = new Set<string>();
     for (const puzzle of PUZZLES) {
       expect(ids.has(puzzle.id)).toBe(false);
@@ -34,27 +40,39 @@ describe('OUTLIER Puzzle Catalog Integrity', () => {
 
       expect(puzzle.prompt.trim().length).toBeGreaterThan(10);
       expect(puzzle.explanation.trim().length).toBeGreaterThan(15);
-      expect(puzzle.options.length).toBe(4);
+      expect(puzzle.options.length).toBeGreaterThanOrEqual(4);
       expect(puzzle.correctOptionIds.length).toBeGreaterThanOrEqual(1);
 
       const optionIds = new Set(puzzle.options.map((o) => o.id));
-      expect(optionIds.size).toBe(4);
+      expect(optionIds.size).toBe(puzzle.options.length);
 
       for (const correctId of puzzle.correctOptionIds) {
         expect(optionIds.has(correctId)).toBe(true);
       }
 
-      if (puzzle.family === 'SEE') {
-        for (const opt of puzzle.options) {
+      for (const opt of puzzle.options) {
+        expect(opt.proofLabel).toBeTruthy();
+        if (puzzle.family === 'SEE') {
           expect(opt.visual).toBeDefined();
         }
       }
     }
   });
+
+  it('preserves positional order for sequence-rail puzzles during session creation', () => {
+    const crackRun = buildSessionPuzzles('CRACK');
+    const sequencePuzzles = crackRun.filter((p) => p.layout === 'sequence-rail');
+    expect(sequencePuzzles.length).toBeGreaterThanOrEqual(2);
+
+    for (const seq of sequencePuzzles) {
+      const original = PUZZLES.find((p) => p.id === seq.id)!;
+      expect(seq.options.map((o) => o.id)).toEqual(original.options.map((o) => o.id));
+    }
+  });
 });
 
 describe('OUTLIER Validation & Scoring Engine', () => {
-  it('correctly validates right and wrong answers', () => {
+  it('correctly validates right and wrong answers across every puzzle', () => {
     for (const puzzle of PUZZLES) {
       for (const opt of puzzle.options) {
         const expected = puzzle.correctOptionIds.includes(opt.id);
@@ -78,7 +96,7 @@ describe('OUTLIER Validation & Scoring Engine', () => {
 
     expect(easySlow).toBe(100);
     expect(medSlow).toBe(150);
-    expect(hardFastStreak).toBe(225 + 50 + 50); // 325
+    expect(hardFastStreak).toBe(225 + 50 + 50);
   });
 });
 
@@ -113,7 +131,7 @@ describe('OUTLIER Sessions, Daily Determinism & Progress', () => {
           puzzleId: 'see-01',
           family: 'SEE',
           difficulty: 'easy',
-          selectedOptionId: 'b',
+          selectedOptionId: 'f',
           isCorrect: true,
           pointsEarned: 150,
           elapsedMs: 3200,

@@ -15,10 +15,11 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen w-full">
+    <div className="min-h-[100dvh] w-full">
       {game.screen !== 'playing' && (
         <TopBar
           preferences={game.preferences}
+          dailyStreak={game.progress.currentDailyStreak}
           onToggleTheme={handleToggleTheme}
           onOpenSettings={() => game.setSettingsOpen(true)}
           onLogoClick={game.goHome}
@@ -28,6 +29,7 @@ export function App() {
       {game.screen === 'home' && (
         <HomeScreen
           progress={game.progress}
+          preferences={game.preferences}
           dailyKey={game.dailyKey}
           isDailyCompletedToday={game.isDailyCompletedToday}
           onStartMode={game.startSession}

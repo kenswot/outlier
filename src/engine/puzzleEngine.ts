@@ -109,6 +109,9 @@ export function calculatePoints(
 }
 
 function shufflePuzzleOptions(puzzle: Puzzle, rng: () => number): Puzzle {
+  if (puzzle.preserveOrder) {
+    return { ...puzzle, options: [...puzzle.options] };
+  }
   return {
     ...puzzle,
     options: shuffleWithRng(puzzle.options, rng),

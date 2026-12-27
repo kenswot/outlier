@@ -1,93 +1,102 @@
 @import "tailwindcss";
 
 :root {
-  /* Editorial Alabaster Light Theme */
-  --bg-canvas: #F6F4EF;
-  --bg-surface: #FFFFFF;
-  --bg-surface-subtle: #EFECE4;
+  /* Studio Paper — Light Theme */
+  --bg-canvas: #F4F1EA;
+  --bg-stage: #E9E4D9;
+  --bg-surface: #FCFBF8;
+  --bg-surface-subtle: #EFEBE1;
   --bg-surface-elevated: #FFFFFF;
 
-  --ink-primary: #171614;
-  --ink-secondary: #5A554C;
-  --ink-muted: #7F796E;
+  --ink-primary: #141311;
+  --ink-secondary: #58534A;
+  --ink-muted: #827B70;
   --ink-inverse: #FAF8F4;
 
-  --border-subtle: #E5E0D5;
-  --border-strong: #CFC8B8;
-  --tile-lip: #D9D2C4;
+  --border-subtle: #DFD9CC;
+  --border-strong: #C9C1B0;
+  --tile-lip: #D3CBB9;
 
-  /* Brand Accent — Warm Vermilion */
-  --accent-primary: #C84B31;
-  --accent-primary-hover: #B03E26;
-  --accent-primary-lip: #8E2F1B;
-  --accent-primary-soft: #FCECE8;
+  /* Signal Vermilion — Signature Accent */
+  --accent-primary: #D64527;
+  --accent-primary-hover: #BF3A1E;
+  --accent-primary-lip: #962A13;
+  --accent-primary-soft: #FDECE7;
 
-  /* Challenge Family Palette (WCAG AA compliant) */
-  --family-see: #166564;
-  --family-see-soft: #E3F2F1;
-  --family-think: #364978;
-  --family-think-soft: #E9EEF8;
-  --family-crack: #9A5A12;
-  --family-crack-soft: #F9EFE0;
+  /* Distinct Family Materiality (WCAG AA compliant) */
+  --family-see: #126B65;
+  --family-see-soft: #DFF1EF;
+  --family-think: #2D4782;
+  --family-think-soft: #E5ECF8;
+  --family-crack: #A35C0E;
+  --family-crack-soft: #F9EEDB;
 
-  /* Semantic Feedback */
-  --state-correct: #1C6E4B;
-  --state-correct-soft: #E5F5ED;
-  --state-correct-border: #8CC9AC;
+  /* Semantic Discovery Feedback */
+  --state-correct: #176E4A;
+  --state-correct-ink: #FFFFFF;
+  --state-correct-soft: #E3F5EC;
+  --state-correct-border: #7BC4A3;
 
-  --state-incorrect: #B43025;
-  --state-incorrect-soft: #FCECEB;
-  --state-incorrect-border: #E5A09A;
+  --state-incorrect: #B83124;
+  --state-incorrect-soft: #FCEAE8;
+  --state-incorrect-border: #E39B94;
 
   /* Typography */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Elevation & Shape */
-  --shadow-tile: 0 2px 0 var(--tile-lip), 0 4px 12px rgba(23, 22, 20, 0.04);
-  --shadow-tile-hover: 0 3px 0 var(--tile-lip), 0 8px 20px rgba(23, 22, 20, 0.07);
-  --shadow-card: 0 1px 2px rgba(23, 22, 20, 0.04), 0 6px 20px rgba(23, 22, 20, 0.04);
+  /* Tactile Depth */
+  --shadow-stage: inset 0 1px 3px rgba(20, 19, 17, 0.06);
+  --shadow-tile: 0 2px 0 var(--tile-lip), 0 4px 12px rgba(20, 19, 17, 0.045);
+  --shadow-tile-hover: 0 3px 0 var(--tile-lip), 0 8px 20px rgba(20, 19, 17, 0.08);
+  --shadow-sheet: 0 -8px 32px rgba(20, 19, 17, 0.09);
+  --shadow-card: 0 1px 2px rgba(20, 19, 17, 0.04), 0 6px 20px rgba(20, 19, 17, 0.045);
 }
 
 [data-theme="dark"] {
-  --bg-canvas: #131210;
-  --bg-surface: #1D1B18;
-  --bg-surface-subtle: #26231F;
-  --bg-surface-elevated: #24211D;
+  /* Obsidian Studio — Dark Theme */
+  --bg-canvas: #11100E;
+  --bg-stage: #191714;
+  --bg-surface: #22201C;
+  --bg-surface-subtle: #2A2722;
+  --bg-surface-elevated: #282520;
 
-  --ink-primary: #F4F1EA;
-  --ink-secondary: #B4AEA3;
-  --ink-muted: #8A8479;
-  --ink-inverse: #131210;
+  --ink-primary: #F5F2EB;
+  --ink-secondary: #B5AFA3;
+  --ink-muted: #847E73;
+  --ink-inverse: #11100E;
 
-  --border-subtle: #2F2C26;
-  --border-strong: #454038;
-  --tile-lip: #0A0908;
+  --border-subtle: #312E28;
+  --border-strong: #4A453C;
+  --tile-lip: #090807;
 
-  --accent-primary: #E06449;
-  --accent-primary-hover: #EB755B;
-  --accent-primary-lip: #9A3722;
-  --accent-primary-soft: #311D18;
+  --accent-primary: #EC6448;
+  --accent-primary-hover: #F3785E;
+  --accent-primary-lip: #A63A23;
+  --accent-primary-soft: #331D17;
 
-  --family-see: #5AC2BE;
-  --family-see-soft: #162B2A;
-  --family-think: #8FA6E0;
-  --family-think-soft: #1B2233;
-  --family-crack: #E6A957;
-  --family-crack-soft: #2D2315;
+  --family-see: #4DC4BC;
+  --family-see-soft: #152D2B;
+  --family-think: #85A5EE;
+  --family-think-soft: #1A2338;
+  --family-crack: #E9A84C;
+  --family-crack-soft: #2E2314;
 
-  --state-correct: #56C291;
-  --state-correct-soft: #152A20;
-  --state-correct-border: #2B6A4C;
+  --state-correct: #52C490;
+  --state-correct-ink: #0C2117;
+  --state-correct-soft: #142B20;
+  --state-correct-border: #2B6D4E;
 
-  --state-incorrect: #EC7369;
-  --state-incorrect-soft: #311A18;
-  --state-incorrect-border: #7A302A;
+  --state-incorrect: #F07468;
+  --state-incorrect-soft: #331917;
+  --state-incorrect-border: #7F322B;
 
-  --shadow-tile: 0 3px 0 var(--tile-lip), 0 4px 14px rgba(0, 0, 0, 0.28);
-  --shadow-tile-hover: 0 4px 0 var(--tile-lip), 0 10px 24px rgba(0, 0, 0, 0.36);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.24);
+  --shadow-stage: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-tile: 0 3px 0 var(--tile-lip), 0 4px 14px rgba(0, 0, 0, 0.32);
+  --shadow-tile-hover: 0 4px 0 var(--tile-lip), 0 10px 24px rgba(0, 0, 0, 0.42);
+  --shadow-sheet: 0 -10px 36px rgba(0, 0, 0, 0.48);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 * {
@@ -107,7 +116,7 @@ body {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  line-height: 1.5;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 180ms ease, color 180ms ease;
@@ -123,7 +132,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactile Puzzle Tile Base */
+/* Recessed Puzzle Stage Tray */
+.outlier-stage {
+  background-color: var(--bg-stage);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-stage);
+}
+
+/* Tactile Specimen Tile */
 .outlier-tile {
   background-color: var(--bg-surface);
   border: 1.5px solid var(--border-subtle);
@@ -131,8 +147,9 @@ body {
   transition:
     transform 130ms cubic-bezier(0.2, 0.8, 0.2, 1),
     box-shadow 130ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    border-color 130ms ease,
-    background-color 130ms ease;
+    border-color 140ms ease,
+    background-color 140ms ease,
+    opacity 160ms ease;
 }
 
 .outlier-tile-interactive:hover:not(:disabled) {
@@ -152,7 +169,7 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* Primary tactile button */
+/* Primary Tactile CTA */
 .btn-primary-tactile {
   background-color: var(--accent-primary);
   color: #FFFFFF;
@@ -174,7 +191,7 @@ button:focus-visible {
   box-shadow: 0 1px 0 var(--accent-primary-lip);
 }
 
-/* Surface card */
+/* Elevated Surface Card */
 .outlier-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -201,16 +218,15 @@ button:focus-visible {
 }
 
 .orbit-cw {
-  animation: outlier-orbit-cw 3.6s linear infinite;
+  animation: outlier-orbit-cw 4s linear infinite;
   transform-origin: 50px 50px;
 }
 
 .orbit-ccw {
-  animation: outlier-orbit-ccw 3.6s linear infinite;
+  animation: outlier-orbit-ccw 4s linear infinite;
   transform-origin: 50px 50px;
 }
 
-/* Respect both OS preference and user in-app reduce-motion setting */
 @media (prefers-reduced-motion: reduce) {
   .orbit-cw,
   .orbit-ccw {
