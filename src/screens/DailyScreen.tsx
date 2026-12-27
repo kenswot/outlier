@@ -1,12 +1,7 @@
-import { ArrowRight, Calendar, Check, Clock, Flame, Sparkles, Trophy } from 'lucide-react';
-import { getActiveSeasonalEvent } from '../data/seasons';
-import {
-  getActiveWeeklyTournament,
-  getDaysLeftInUtcWeek,
-  getLeagueStatus,
-  getTimeUntilUtcDailyReset,
-  getUtcWeekKey,
-} from '../engine/leagueEngine';
+import { useState } from 'react';
+import { ArrowRight, Calendar, Check, Clock, Flame, Share2, Trophy } from 'lucide-react';
+import { analyticsEngine } from '../engine/analyticsEngine';
+import { getTimeUntilUtcDailyReset } from '../engine/leagueEngine';
 import {
   formatDuration,
   getDailyChallengeNumber,
@@ -18,36 +13,37 @@ interface DailyScreenProps {
   progress: PlayerProgress;
   dailyKey: string;
   onStartDaily: () => void;
-  onStartWeeklyTournament: () => void;
-  onStartSeasonalEvent: () => void;
 }
 
-export function DailyScreen({
-  progress,
-  dailyKey,
-  onStartDaily,
-  onStartWeeklyTournament,
-  onStartSeasonalEvent,
-}: DailyScreenProps) {
+/**
+ * Focused Daily Ritual screen — ONE primary purpose: Today's globally shared
+ * UTC 5-puzzle Daily Outlier, streak momentum, and 14-day history.
+ */
+export function DailyScreen({ progress, dailyKey, onStartDaily }: DailyScreenProps) {
+  const [copied, setCopied] = useState(false);
   const dailyNumber = getDailyChallengeNumber(dailyKey);
   const todayRecord = progress.dailyRecords[dailyKey];
   const recentKeys = getRecentDailyKeys(14);
   const resetIn = getTimeUntilUtcDailyReset();
+  const totalDailies = Object.keys(progress.dailyRecords).length;
 
-  const weekKey = getUtcWeekKey();
-  const daysLeftWeek = getDaysLeftInUtcWeek();
-  const weeklyPts = progress.weeklyLeagueKey === weekKey ? progress.weeklyLeaguePoints : 0;
-  const league = getLeagueStatus(weeklyPts);
-  const tournament = getActiveWeeklyTournament(weekKey);
-  const tournamentDone = progress.completedWeeklyKeys.includes(`${weekKey}:${tournament.id}`);
-
-  const seasonal = getActiveSeasonalEvent();
-  const seasonalDone = progress.completedSeasonalIds.includes(seasonal.id);
+  const handleShareToday = async () => {
+    if (!todayRecord) return;
+    const text = `OUTLIER Daily #${dailyNumber} (${dailyKey} UTC)\n${todayRecord.correctCount}/${todayRecord.totalCount} solved · ${todayRecord.score} pts · ${formatDuration(todayRecord.timeMs)}\nEveryone sees the obvious. Spot what doesn't belong.`;
+    analyticsEngine.track('share_clicked', { kind: 'daily_card', dailyKey });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   return (
-    <main className="mx-auto w-full max-w-lg space-y-4 px-4 pt-3 pb-24">
-      {/* Daily Outlier UTC Hero Card */}
-      <section className="outlier-card rounded-3xl p-5">
+    <main className="mx-auto w-full max-w-lg space-y-5 px-4 pt-3 pb-24">
+      {/* Primary Daily Focus */}
+      <section className="outlier-card rounded-3xl p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -59,21 +55,25 @@ export function DailyScreen({
               </span>
               <span
                 className="font-mono-num inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
-                style={{ backgroundColor: 'var(--bg-surface-subtle)', color: 'var(--ink-secondary)' }}
+                style={{
+                  backgroundColor: 'var(--bg-surface-subtle)',
+                  color: 'var(--ink-secondary)',
+                }}
               >
                 <Clock className="h-3 w-3" />
                 {resetIn} UTC
               </span>
             </div>
-            <h1 className="font-display mt-1 text-3xl font-semibold tracking-tight">
+            <h1 className="font-display mt-1.5 text-3xl font-semibold tracking-tight sm:text-4xl">
               Today’s Five
             </h1>
-            <p className="mt-1 text-xs leading-relaxed sm:text-sm" style={{ color: 'var(--ink-secondary)' }}>
-              Identical globally on {dailyKey} UTC—one curated puzzle from each core discipline.
+            <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+              One globally shared 5-puzzle set for {dailyKey} UTC—spanning Observation, Connections,
+              Logic, Patterns, and Deception.
             </p>
           </div>
           <span
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
             style={{
               backgroundColor: todayRecord
                 ? 'var(--state-correct-soft)'
@@ -81,190 +81,121 @@ export function DailyScreen({
               color: todayRecord ? 'var(--state-correct)' : 'var(--accent-primary)',
             }}
           >
-            {todayRecord ? <Check className="h-5 w-5 stroke-[2.5]" /> : <Calendar className="h-5 w-5" />}
+            {todayRecord ? <Check className="h-6 w-6 stroke-[2.5]" /> : <Calendar className="h-6 w-6" />}
           </span>
         </div>
 
         {todayRecord && (
           <div
-            className="mt-3.5 grid grid-cols-3 gap-2 rounded-2xl p-3 text-center"
+            className="mt-4 grid grid-cols-3 gap-2 rounded-2xl p-3.5 text-center"
             style={{ backgroundColor: 'var(--bg-stage)' }}
           >
             <div>
-              <div className="font-mono-num text-base font-bold">{todayRecord.score}</div>
-              <div className="text-[10px]" style={{ color: 'var(--ink-secondary)' }}>
+              <div className="font-mono-num text-lg font-bold">{todayRecord.score}</div>
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
                 Best Score
               </div>
             </div>
             <div>
-              <div className="font-mono-num text-base font-bold">
+              <div className="font-mono-num text-lg font-bold">
                 {todayRecord.correctCount}/{todayRecord.totalCount}
               </div>
-              <div className="text-[10px]" style={{ color: 'var(--ink-secondary)' }}>
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
                 Solved
               </div>
             </div>
             <div>
-              <div className="font-mono-num text-base font-bold">
+              <div className="font-mono-num text-lg font-bold">
                 {formatDuration(todayRecord.timeMs)}
               </div>
-              <div className="text-[10px]" style={{ color: 'var(--ink-secondary)' }}>
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
                 Best Pace
               </div>
             </div>
           </div>
         )}
 
-        <button
-          id="play-daily-btn"
-          type="button"
-          onClick={onStartDaily}
-          className="btn-primary-tactile mt-4 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-semibold"
-        >
-          <span>{todayRecord ? 'Replay Today’s Daily' : 'Play Today’s Daily'}</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </section>
-
-      {/* Weekly Outlier League & Rotating Championship */}
-      <section className="outlier-card rounded-3xl p-5" aria-label="Outlier Weekly League">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <span
-              className="font-mono-num text-[10px] font-bold tracking-[0.14em] uppercase"
-              style={{ color: league.current.color }}
-            >
-              Outlier League · {weekKey} · {daysLeftWeek}d left
-            </span>
-            <div className="mt-1 flex items-center gap-2">
-              <h2 className="font-display text-2xl font-semibold tracking-tight">
-                {league.current.name} League
-              </h2>
-              <span
-                className="font-mono-num rounded-lg px-2 py-0.5 text-xs font-bold"
-                style={{ backgroundColor: league.current.softBg, color: league.current.color }}
-              >
-                {league.weeklyPoints} pts
-              </span>
-            </div>
-          </div>
-          <Trophy className="h-6 w-6 shrink-0" style={{ color: league.current.color }} />
-        </div>
-
-        <p className="mt-1 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-          Quality Points reward accuracy, difficulty stage &amp; consistency—not raw grind.
-        </p>
-
-        <div className="mt-3">
-          <div className="mb-1 flex items-center justify-between text-[11px]">
-            <span className="font-semibold" style={{ color: 'var(--ink-secondary)' }}>
-              {league.next ? `Next tier: ${league.next.name}` : 'Grandmaster Apex'}
-            </span>
-            <span className="font-mono-num" style={{ color: 'var(--ink-muted)' }}>
-              {league.next ? `${league.pointsToNext} pts to promote` : 'Top Tier'}
-            </span>
-          </div>
-          <div
-            className="h-2 w-full overflow-hidden rounded-full"
-            style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
-          >
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{ width: `${league.progressPct}%`, backgroundColor: league.current.color }}
-            />
-          </div>
-        </div>
-
-        {/* Active Weekly Championship */}
-        <div
-          className="mt-4 rounded-2xl border p-3.5"
-          style={{ backgroundColor: 'var(--bg-stage)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <span className="font-mono-num text-[10px] font-bold uppercase" style={{ color: 'var(--ink-muted)' }}>
-                This Week’s Championship
-              </span>
-              <div className="text-sm font-bold">{tournament.title}</div>
-              <p className="mt-0.5 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                {tournament.description}
-              </p>
-            </div>
-            <span
-              className="font-mono-num shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold"
-              style={{
-                backgroundColor: tournamentDone ? 'var(--state-correct-soft)' : 'var(--bg-surface)',
-                color: tournamentDone ? 'var(--state-correct)' : 'var(--ink-primary)',
-              }}
-            >
-              {tournamentDone ? 'Cleared' : `+${tournament.bonusLeaguePoints} pts`}
-            </span>
-          </div>
+        {/* Single Unmistakable Primary Action */}
+        <div className="mt-5 flex flex-col gap-2.5">
           <button
-            id="play-weekly-tournament-btn"
+            id="play-daily-btn"
             type="button"
-            onClick={onStartWeeklyTournament}
-            className="outlier-tile outlier-tile-interactive mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold"
+            onClick={onStartDaily}
+            className="btn-primary-tactile inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-semibold"
           >
-            <span>{tournamentDone ? 'Replay Championship' : 'Enter Weekly Championship'}</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            <span>{todayRecord ? 'Replay Today’s Daily' : 'Play Today’s Daily'}</span>
+            <ArrowRight className="h-4 w-4" />
           </button>
-        </div>
-      </section>
 
-      {/* Seasonal Live-Ops Event Card */}
-      <section
-        className="outlier-card rounded-3xl p-4"
-        style={{ borderColor: seasonal.accentVar }}
-        aria-label="Seasonal Event"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <span
-              className="font-mono-num inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.12em] uppercase"
-              style={{ color: seasonal.accentVar }}
+          {todayRecord && (
+            <button
+              id="share-daily-card-btn"
+              type="button"
+              onClick={handleShareToday}
+              className="outlier-tile outlier-tile-interactive inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 py-3 text-xs font-semibold"
             >
-              <Sparkles className="h-3 w-3" />
-              {seasonal.themeTag}
-            </span>
-            <h2 className="font-display mt-0.5 text-xl font-semibold">{seasonal.title}</h2>
-            <p className="mt-0.5 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-              {seasonal.description}
-            </p>
-          </div>
-          <span
-            className="font-mono-num shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold"
-            style={{
-              backgroundColor: seasonalDone ? 'var(--state-correct-soft)' : seasonal.softVar,
-              color: seasonalDone ? 'var(--state-correct)' : seasonal.accentVar,
-            }}
-          >
-            {seasonalDone ? 'Completed' : `+${seasonal.bonusXp} XP`}
-          </span>
+              {copied ? (
+                <>
+                  <Check className="h-4 w-4" style={{ color: 'var(--state-correct)' }} />
+                  <span>Daily Card Copied</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-4 w-4" />
+                  <span>Share Today’s Result</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
-
-        <button
-          id="play-seasonal-event-btn"
-          type="button"
-          onClick={onStartSeasonalEvent}
-          className="outlier-tile outlier-tile-interactive mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold"
-        >
-          <span>{seasonalDone ? 'Replay Seasonal Pack' : 'Play Seasonal Showcase (4 Puzzles)'}</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
       </section>
 
-      {/* Streak & 14-Day UTC Calendar History */}
+      {/* Streak Strip (Editorial, non-card-heavy) */}
+      <section
+        className="grid grid-cols-3 divide-x rounded-2xl border py-3.5 text-center"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+        aria-label="Daily streak metrics"
+      >
+        <div className="px-2" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="flex items-center justify-center gap-1">
+            <Flame className="h-4 w-4" style={{ color: 'var(--accent-primary)' }} />
+            <span className="font-mono-num text-xl font-bold">{progress.currentDailyStreak}</span>
+          </div>
+          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+            Current Streak
+          </div>
+        </div>
+        <div className="px-2" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="flex items-center justify-center gap-1">
+            <Trophy className="h-4 w-4" style={{ color: 'var(--star-gold)' }} />
+            <span className="font-mono-num text-xl font-bold">{progress.longestDailyStreak}</span>
+          </div>
+          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+            Best Streak
+          </div>
+        </div>
+        <div className="px-2" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="font-mono-num text-xl font-bold">{totalDailies}</div>
+          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+            Days Cleared
+          </div>
+        </div>
+      </section>
+
+      {/* 14-Day UTC Calendar History */}
       <section className="outlier-stage rounded-3xl p-4" aria-label="14-day UTC history">
         <div className="mb-3 flex items-center justify-between px-1">
-          <div className="flex items-center gap-1.5">
-            <Flame className="h-4 w-4" style={{ color: 'var(--accent-primary)' }} />
-            <span className="font-mono-num text-xs font-bold">
-              {progress.currentDailyStreak}d streak · Best {progress.longestDailyStreak}d
-            </span>
-          </div>
+          <h2
+            className="text-[11px] font-bold tracking-[0.12em] uppercase"
+            style={{ color: 'var(--ink-muted)' }}
+          >
+            Last 14 UTC Days
+          </h2>
           <span className="text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-            Last 14 UTC days
+            Resets 00:00 UTC
           </span>
         </div>
 

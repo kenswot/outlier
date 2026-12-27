@@ -53,7 +53,7 @@ export function HeroSpecimen({
           className="text-[11px] font-bold tracking-[0.12em] uppercase"
           style={{ color: solved ? 'var(--state-correct)' : 'var(--ink-muted)' }}
         >
-          {solved ? 'Spotted · Ready for today’s 5?' : 'Try one · Tap the outlier'}
+          {solved ? 'Spotted · Ready for Level 1?' : 'Try one · Tap the outlier'}
         </span>
         {solved && (
           <button
@@ -63,7 +63,7 @@ export function HeroSpecimen({
             style={{ color: 'var(--accent-primary)' }}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Start Daily</span>
+            <span>Play Level 1</span>
           </button>
         )}
       </div>

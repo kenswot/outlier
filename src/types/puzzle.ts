@@ -19,7 +19,7 @@ export type GameMode =
   | 'seasonal'
   | 'shared-puzzle';
 
-export type NavTab = 'journey' | 'daily' | 'blitz' | 'mastery';
+export type NavTab = 'play' | 'daily' | 'compete' | 'profile';
 
 export type ValidationStatus = 'approved' | 'pending' | 'rejected';
 

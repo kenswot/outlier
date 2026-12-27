@@ -14,6 +14,7 @@ interface GameplayScreenProps {
   levelId?: string;
   friendSeed?: string;
   referralCode?: string;
+  recycledCount?: number;
   puzzles: Puzzle[];
   currentPuzzle: Puzzle;
   currentIndex: number;
@@ -42,6 +43,7 @@ export function GameplayScreen({
   levelId,
   friendSeed,
   referralCode,
+  recycledCount = 0,
   puzzles,
   currentPuzzle,
   currentIndex,
@@ -325,7 +327,9 @@ export function GameplayScreen({
                     ? `+${feedback.pointsEarned} pts · Next!`
                     : 'Keep moving!'
                   : 'Fast read · Tap the outlier'
-                : "Tap what doesn't belong"}
+                : recycledCount > 0
+                  ? 'World pool refreshed · Replaying least-recent puzzles'
+                  : "Tap what doesn't belong"}
             </span>
             <span className="hidden text-xs sm:inline" style={{ color: 'var(--ink-muted)' }}>
               Keys <span className="font-mono-num">1–{currentPuzzle.options.length}</span>

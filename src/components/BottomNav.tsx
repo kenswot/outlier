@@ -1,4 +1,4 @@
-import { Award, Calendar, Compass, Zap } from 'lucide-react';
+import { Calendar, Compass, Trophy, User } from 'lucide-react';
 import type { NavTab } from '../types/puzzle';
 
 interface BottomNavProps {
@@ -8,10 +8,10 @@ interface BottomNavProps {
 }
 
 const TABS: Array<{ id: NavTab; label: string; icon: typeof Compass }> = [
-  { id: 'journey', label: 'Journey', icon: Compass },
+  { id: 'play', label: 'Play', icon: Compass },
   { id: 'daily', label: 'Daily', icon: Calendar },
-  { id: 'blitz', label: 'Blitz', icon: Zap },
-  { id: 'mastery', label: 'Mastery', icon: Award },
+  { id: 'compete', label: 'Compete', icon: Trophy },
+  { id: 'profile', label: 'Profile', icon: User },
 ];
 
 export function BottomNav({ activeTab, hasPendingDaily, onSelectTab }: BottomNavProps) {

@@ -1,6 +1,7 @@
-import { Moon, SlidersHorizontal, Star, Sun } from 'lucide-react';
+import { Moon, SlidersHorizontal, Star, Sun, WifiOff } from 'lucide-react';
 import { getPlayerRank } from '../data/achievements';
 import { getTotalStars } from '../engine/progressionEngine';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { PlayerPreferences, PlayerProgress } from '../types/puzzle';
 
 interface TopBarProps {
@@ -38,20 +39,38 @@ export function TopBar({
 }: TopBarProps) {
   const rank = getPlayerRank(progress.xp);
   const totalStars = getTotalStars(progress);
+  const isOnline = useOnlineStatus();
 
   return (
     <header className="mx-auto flex w-full max-w-lg items-center justify-between px-4 pt-3.5 pb-2">
-      <button
-        type="button"
-        onClick={onLogoClick}
-        className="flex cursor-pointer items-center gap-2 text-left"
-        aria-label="OUTLIER Home"
-      >
-        <BrandMark size={22} />
-        <span className="font-display text-base font-bold tracking-[0.06em] sm:text-lg">
-          OUTLIER
-        </span>
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onLogoClick}
+          className="flex cursor-pointer items-center gap-2 text-left"
+          aria-label="OUTLIER Home"
+        >
+          <BrandMark size={22} />
+          <span className="font-display text-base font-bold tracking-[0.06em] sm:text-lg">
+            OUTLIER
+          </span>
+        </button>
+
+        {!isOnline && (
+          <span
+            id="offline-status-pill"
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+            style={{
+              backgroundColor: 'var(--bg-surface-subtle)',
+              color: 'var(--ink-secondary)',
+            }}
+            title="Playing offline — all progress saves locally"
+          >
+            <WifiOff className="h-3 w-3" />
+            Offline
+          </span>
+        )}
+      </div>
 
       <div className="flex items-center gap-1.5">
         <span

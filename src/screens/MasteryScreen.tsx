@@ -3,13 +3,13 @@ import {
   Award,
   Brain,
   Check,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Crown,
   Eye,
   Flame,
   Hash,
-  Link2,
-  Play,
   Sparkles,
   Star,
   TrendingUp,
@@ -22,15 +22,12 @@ import {
   computeAdaptiveSkill,
   computeIntelligenceProfile,
 } from '../engine/adaptiveDifficulty';
-import { analyticsEngine } from '../engine/analyticsEngine';
 import { getFirstSevenDaysMilestones } from '../engine/leagueEngine';
 import { getTotalStars } from '../engine/progressionEngine';
-import { generateFriendSeed } from '../engine/puzzleEngine';
 import type { AchievementDefinition, PlayerProgress } from '../types/puzzle';
 
 interface MasteryScreenProps {
   progress: PlayerProgress;
-  onStartFriendChallenge: (seed: string) => void;
 }
 
 const ACHIEVEMENT_ICONS: Record<AchievementDefinition['iconName'], typeof Award> = {
@@ -45,9 +42,13 @@ const ACHIEVEMENT_ICONS: Record<AchievementDefinition['iconName'], typeof Award>
   crown: Crown,
 };
 
-export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScreenProps) {
-  const [friendSeed, setFriendSeed] = useState<string>(() => generateFriendSeed());
-  const [copiedLink, setCopiedLink] = useState(false);
+/**
+ * Focused Profile & Mastery screen — Rank/XP, Adaptive Stage, 7-dimension
+ * Intelligence Profile (with clean empty state), collapsible First-7-Days
+ * checklist, and 9 Achievements.
+ */
+export function MasteryScreen({ progress }: MasteryScreenProps) {
+  const [milestonesOpen, setMilestonesOpen] = useState(progress.totalPuzzlesSolved < 6);
 
   const rank = getPlayerRank(progress.xp);
   const totalStars = getTotalStars(progress);
@@ -62,23 +63,9 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
   const sevenDays = getFirstSevenDaysMilestones(progress);
   const completedMilestones = sevenDays.filter((m) => m.completed).length;
 
-  const handleCopyFriendLink = async () => {
-    const base = typeof window !== 'undefined' ? window.location.origin : '';
-    const ref = progress.playerReferralCode || 'OUTLIER';
-    const url = `${base}/?challenge=${friendSeed}&ref=${ref}`;
-    analyticsEngine.track('share_clicked', { kind: 'friend_challenge', seed: friendSeed });
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 2200);
-    } catch {
-      // Clipboard unavailable
-    }
-  };
-
   return (
     <main className="mx-auto w-full max-w-lg space-y-5 px-4 pt-3 pb-24">
-      {/* Player Rank, XP & Adaptive Skill Readout */}
+      {/* Player Rank, XP & Adaptive Skill */}
       <section className="outlier-card rounded-3xl p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -95,7 +82,9 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
           <div className="text-right">
             <div className="font-mono-num text-xl font-bold">{progress.xp} XP</div>
             <div className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-              {rank.nextLevelXp ? `${rank.nextLevelXp - progress.xp} XP to Lv.${rank.level + 1}` : 'Max Rank'}
+              {rank.nextLevelXp
+                ? `${rank.nextLevelXp - progress.xp} XP to Lv.${rank.level + 1}`
+                : 'Max Rank'}
             </div>
           </div>
         </div>
@@ -110,7 +99,6 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
           />
         </div>
 
-        {/* Adaptive Difficulty Banner */}
         <div
           className="mt-3.5 flex items-start gap-2.5 rounded-2xl p-3"
           style={{ backgroundColor: 'var(--bg-stage)' }}
@@ -126,7 +114,10 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 pt-3 text-center" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+        <div
+          className="mt-4 grid grid-cols-3 gap-2 pt-3 text-center"
+          style={{ borderTop: '1px solid var(--border-subtle)' }}
+        >
           <div>
             <div className="font-mono-num flex items-center justify-center gap-1 text-lg font-bold">
               <Star className="h-4 w-4 fill-current" style={{ color: 'var(--star-gold)' }} />
@@ -156,9 +147,9 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
         </div>
       </section>
 
-      {/* OUTLIER Intelligence Profile (7 Game-Performance Dimensions) */}
-      <section className="outlier-card rounded-3xl p-5" aria-label="Outlier Intelligence Profile">
-        <div className="flex items-baseline justify-between gap-2">
+      {/* OUTLIER Intelligence Profile (7 Dimensions + Clean Empty State) */}
+      <section aria-label="Outlier Intelligence Profile" className="px-1">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
           <div>
             <h2 className="font-display text-xl font-semibold tracking-tight">
               Intelligence Profile
@@ -168,66 +159,94 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
             </p>
           </div>
           <span className="font-mono-num text-lg font-bold" style={{ color: 'var(--accent-primary)' }}>
-            {intel.overallIndex > 0 ? `${intel.overallIndex}` : '—'}
+            {intel.overallIndex > 0 ? intel.overallIndex : '—'}
           </span>
         </div>
 
-        {intel.strengths.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {intel.strengths.map((s) => (
-              <span
-                key={s.id}
-                className="rounded-lg px-2 py-0.5 text-[11px] font-semibold"
-                style={{ backgroundColor: 'var(--state-correct-soft)', color: 'var(--state-correct)' }}
-              >
-                Strength: {s.label}
-              </span>
-            ))}
+        {intel.totalRecordedAttempts === 0 ? (
+          <div
+            className="rounded-2xl border p-4 text-xs"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <p className="font-semibold">Your 7-dimension profile unlocks as you play.</p>
+            <p className="mt-1" style={{ color: 'var(--ink-secondary)' }}>
+              Complete Level 1 or Today’s Daily Outlier to map your Visual, Spatial, Verbal, Logic,
+              Pattern, Numeric, and Lateral strengths.
+            </p>
+          </div>
+        ) : (
+          <div
+            className="rounded-2xl border p-4"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            {intel.strengths.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                {intel.strengths.map((s) => (
+                  <span
+                    key={s.id}
+                    className="rounded-lg px-2 py-0.5 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--state-correct-soft)',
+                      color: 'var(--state-correct)',
+                    }}
+                  >
+                    Strength: {s.label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {intel.dimensions.map((dim) => (
+                <div key={dim.id}>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <span className="font-semibold">{dim.label}</span>
+                    <span className="font-mono-num text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                      {dim.played > 0 ? `${dim.rating}/100 · ${dim.accuracy}%` : 'Uncharted'}
+                    </span>
+                  </div>
+                  <div
+                    className="h-1.5 w-full overflow-hidden rounded-full"
+                    style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{ width: `${dim.rating}%`, backgroundColor: dim.colorVar }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
-
-        <div className="mt-3.5 space-y-2.5">
-          {intel.dimensions.map((dim) => (
-            <div key={dim.id}>
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="font-semibold">{dim.label}</span>
-                <span className="font-mono-num text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                  {dim.played > 0 ? `${dim.rating}/100 · ${dim.accuracy}%` : 'Uncharted'}
-                </span>
-              </div>
-              <div
-                className="h-1.5 w-full overflow-hidden rounded-full"
-                style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{ width: `${dim.rating}%`, backgroundColor: dim.colorVar }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
       </section>
 
-      {/* First 7 Days Milestones */}
-      <section className="outlier-stage rounded-3xl p-4" aria-label="First 7 Days Journey">
-        <div className="mb-2.5 flex items-center justify-between px-1">
-          <h2 className="text-[11px] font-bold tracking-[0.12em] uppercase" style={{ color: 'var(--ink-muted)' }}>
-            First 7 Days Milestones
-          </h2>
-          <span className="font-mono-num text-xs font-bold" style={{ color: 'var(--accent-primary)' }}>
-            {completedMilestones}/7
-          </span>
-        </div>
+      {/* Collapsible First 7 Days Milestones */}
+      <section aria-label="First 7 Days Journey">
+        <button
+          id="toggle-seven-days-btn"
+          type="button"
+          onClick={() => setMilestonesOpen((o) => !o)}
+          className="flex w-full cursor-pointer items-center justify-between rounded-2xl border px-4 py-3 text-left"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold tracking-tight">First 7 Days Milestones</span>
+            <span className="font-mono-num text-xs font-bold" style={{ color: 'var(--accent-primary)' }}>
+              {completedMilestones}/7
+            </span>
+          </div>
+          {milestonesOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
 
-        <div className="space-y-1.5">
-          {sevenDays.map((m) => (
-            <div
-              key={m.day}
-              className="flex items-center justify-between gap-2.5 rounded-xl px-3 py-2"
-              style={{ backgroundColor: 'var(--bg-surface)' }}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
+        {milestonesOpen && (
+          <div className="mt-2 space-y-1.5">
+            {sevenDays.map((m) => (
+              <div
+                key={m.day}
+                className="flex items-center gap-2.5 rounded-xl px-3 py-2"
+                style={{ backgroundColor: 'var(--bg-surface)' }}
+              >
                 <span
                   className="font-mono-num flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold"
                   style={{
@@ -244,74 +263,14 @@ export function MasteryScreen({ progress, onStartFriendChallenge }: MasteryScree
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Friend Challenge Link Generator with Referral Attribution */}
-      <section className="outlier-stage rounded-3xl p-4" aria-label="Friend Challenge">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold tracking-tight">Challenge a Friend</h2>
-            <p className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-              Deep link plays the exact same 5 puzzles—no account needed.
-            </p>
+            ))}
           </div>
-          <span
-            className="font-mono-num shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold"
-            style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-primary)' }}
-          >
-            {friendSeed}
-          </span>
-        </div>
-
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button
-            id="copy-friend-link-btn"
-            type="button"
-            onClick={handleCopyFriendLink}
-            className="outlier-tile outlier-tile-interactive inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-3.5 w-3.5" style={{ color: 'var(--state-correct)' }} />
-                <span>Link Copied</span>
-              </>
-            ) : (
-              <>
-                <Link2 className="h-3.5 w-3.5" />
-                <span>Copy Deep Link</span>
-              </>
-            )}
-          </button>
-
-          <button
-            id="play-friend-seed-btn"
-            type="button"
-            onClick={() => onStartFriendChallenge(friendSeed)}
-            className="btn-primary-tactile inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold"
-          >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            <span>Play Set</span>
-          </button>
-        </div>
-
-        <div className="mt-2.5 flex items-center justify-between text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-          <span>Referral ID: {progress.playerReferralCode}</span>
-          <button
-            type="button"
-            onClick={() => setFriendSeed(generateFriendSeed())}
-            className="cursor-pointer font-semibold underline"
-          >
-            New code
-          </button>
-        </div>
+        )}
       </section>
 
       {/* Achievements */}
-      <section aria-label="Achievements">
-        <div className="mb-2.5 flex items-center justify-between px-1">
+      <section aria-label="Achievements" className="px-1">
+        <div className="mb-2.5 flex items-center justify-between">
           <h2
             className="text-[11px] font-bold tracking-[0.12em] uppercase"
             style={{ color: 'var(--ink-muted)' }}

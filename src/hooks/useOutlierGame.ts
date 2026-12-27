@@ -23,7 +23,7 @@ import {
   validateAnswer,
 } from '../engine/puzzleEngine';
 import { soundEngine } from '../engine/sound';
-import { storageRepository } from '../engine/storage';
+import { storageRepository, type ActiveSessionCheckpoint } from '../engine/storage';
 import { getTimingConfig } from '../engine/timingConfig';
 import type {
   GameMode,
@@ -47,10 +47,13 @@ export interface ActiveFeedback {
 
 export function useOutlierGame() {
   const [screen, setScreen] = useState<AppScreen>('hub');
-  const [activeTab, setActiveTab] = useState<NavTab>('journey');
+  const [activeTab, setActiveTab] = useState<NavTab>('play');
   const [progress, setProgress] = useState<PlayerProgress>(() => storageRepository.loadProgress());
   const [preferences, setPreferences] = useState<PlayerPreferences>(() =>
     storageRepository.loadPreferences()
+  );
+  const [activeCheckpoint, setActiveCheckpoint] = useState<ActiveSessionCheckpoint | null>(() =>
+    storageRepository.loadActiveSession()
   );
 
   const [selectedWorldId, setSelectedWorldId] = useState<WorldId>(() => {
@@ -65,6 +68,7 @@ export function useOutlierGame() {
   const [activeFriendSeed, setActiveFriendSeed] = useState<string | undefined>(undefined);
   const [activeTournamentId, setActiveTournamentId] = useState<string | undefined>(undefined);
   const [activeSeasonalId, setActiveSeasonalId] = useState<string | undefined>(undefined);
+  const [recycledCount, setRecycledCount] = useState<number>(0);
 
   const [puzzles, setPuzzles] = useState<Puzzle[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -110,6 +114,11 @@ export function useOutlierGame() {
     storageRepository.savePreferences(preferences);
   }, [preferences]);
 
+  const persistCheckpoint = useCallback((cp: ActiveSessionCheckpoint | null) => {
+    storageRepository.saveActiveSession(cp);
+    setActiveCheckpoint(cp);
+  }, []);
+
   const clearBlitzTimers = useCallback(() => {
     if (blitzTimerRef.current !== null) {
       window.clearInterval(blitzTimerRef.current);
@@ -136,6 +145,8 @@ export function useOutlierGame() {
       }
     ) => {
       clearBlitzTimers();
+      persistCheckpoint(null);
+
       const sid = opts?.sessionId ?? sessionIdRef.current;
       const tournament = getActiveWeeklyTournament();
       const seasonal = getActiveSeasonalEvent();
@@ -160,7 +171,6 @@ export function useOutlierGame() {
       setLastResult(result);
       setFeedback(null);
 
-      // Emit real product analytics
       if (result.leaguePointsEarned > 0) {
         analyticsEngine.track('league_points_earned', {
           mode: finalMode,
@@ -211,10 +221,10 @@ export function useOutlierGame() {
 
       setScreen('completion');
     },
-    [clearBlitzTimers, preferences.soundEnabled, preferences.hapticsEnabled]
+    [clearBlitzTimers, persistCheckpoint, preferences.soundEnabled, preferences.hapticsEnabled]
   );
 
-  // Configurable countdown timer (Blitz only)
+  // Blitz countdown timer
   useEffect(() => {
     const timing = getTimingConfig(mode);
     if (screen !== 'playing' || !timing.hasCountdown || !timing.autoFailOnTimeout) {
@@ -266,6 +276,7 @@ export function useOutlierGame() {
         setAttempts([]);
         setCurrentStreak(0);
         setSessionScore(0);
+        setRecycledCount(0);
         setFeedback(null);
         puzzleStartRef.current = Date.now();
         analyticsEngine.track('puzzle_started', { mode: 'shared-puzzle', puzzleId: target.id });
@@ -288,6 +299,7 @@ export function useOutlierGame() {
       setAttempts([]);
       setCurrentStreak(0);
       setSessionScore(0);
+      setRecycledCount(0);
       setFeedback(null);
       puzzleStartRef.current = Date.now();
       analyticsEngine.track('puzzle_started', { mode: 'friend', puzzleId: friendPuzzles[0]?.id });
@@ -310,6 +322,7 @@ export function useOutlierGame() {
         tournamentId?: string;
         seasonalEventId?: string;
         isReplay?: boolean;
+        recycledCount?: number;
       }
     ) => {
       clearBlitzTimers();
@@ -318,6 +331,7 @@ export function useOutlierGame() {
 
       const newSessionId = generateSessionId();
       const timing = getTimingConfig(nextMode);
+      const recycled = opts?.recycledCount ?? 0;
 
       if (opts?.isReplay) {
         analyticsEngine.track('replay_started', { mode: nextMode, levelId: opts.levelId });
@@ -337,6 +351,7 @@ export function useOutlierGame() {
       setActiveFriendSeed(opts?.friendSeed);
       setActiveTournamentId(opts?.tournamentId);
       setActiveSeasonalId(opts?.seasonalEventId);
+      setRecycledCount(recycled);
       setPuzzles(sessionPuzzles);
       setCurrentIndex(0);
       setAttempts([]);
@@ -347,10 +362,76 @@ export function useOutlierGame() {
       setLastResult(null);
       setBlitzSecondsLeft(timing.durationSec ?? 60);
       puzzleStartRef.current = Date.now();
+
+      // Save initial checkpoint for non-timed modes so players can resume if interrupted
+      if (!timing.hasCountdown && sessionPuzzles.length > 1) {
+        persistCheckpoint({
+          sessionId: newSessionId,
+          mode: nextMode,
+          levelId: opts?.levelId,
+          dailyKey: opts?.dailyKey,
+          friendSeed: opts?.friendSeed,
+          tournamentId: opts?.tournamentId,
+          seasonalEventId: opts?.seasonalEventId,
+          puzzleIds: sessionPuzzles.map((p) => p.id),
+          currentIndex: 0,
+          attempts: [],
+          currentStreak: 0,
+          sessionScore: 0,
+          recycledCount: recycled,
+          savedAt: new Date().toISOString(),
+        });
+      } else {
+        persistCheckpoint(null);
+      }
+
       setScreen('playing');
     },
-    [clearBlitzTimers, preferences.soundEnabled, preferences.hapticsEnabled]
+    [clearBlitzTimers, persistCheckpoint, preferences.soundEnabled, preferences.hapticsEnabled]
   );
+
+  const resumeCheckpoint = useCallback(() => {
+    const cp = storageRepository.loadActiveSession();
+    if (!cp) {
+      persistCheckpoint(null);
+      return;
+    }
+
+    const restoredPuzzles = cp.puzzleIds
+      .map((id) => puzzleCatalog.getById(id))
+      .filter((p): p is Puzzle => Boolean(p));
+
+    if (restoredPuzzles.length !== cp.puzzleIds.length || cp.currentIndex >= restoredPuzzles.length) {
+      // Stale/corrupted checkpoint: discard gracefully
+      persistCheckpoint(null);
+      return;
+    }
+
+    clearBlitzTimers();
+    soundEngine.playTap(preferences.soundEnabled);
+    setMode(cp.mode);
+    setActiveSessionId(cp.sessionId);
+    sessionIdRef.current = cp.sessionId;
+    setActiveLevelId(cp.levelId);
+    setActiveDailyKey(cp.dailyKey ?? getDailyKey());
+    setActiveFriendSeed(cp.friendSeed);
+    setActiveTournamentId(cp.tournamentId);
+    setActiveSeasonalId(cp.seasonalEventId);
+    setRecycledCount(cp.recycledCount);
+    setPuzzles(restoredPuzzles);
+    setCurrentIndex(cp.currentIndex);
+    setAttempts(cp.attempts);
+    attemptsRef.current = cp.attempts;
+    setCurrentStreak(cp.currentStreak);
+    setSessionScore(cp.sessionScore);
+    setFeedback(null);
+    puzzleStartRef.current = Date.now();
+    setScreen('playing');
+  }, [clearBlitzTimers, persistCheckpoint, preferences.soundEnabled]);
+
+  const discardCheckpoint = useCallback(() => {
+    persistCheckpoint(null);
+  }, [persistCheckpoint]);
 
   const startLevel = useCallback(
     (levelId: string, isReplay = false) => {
@@ -361,7 +442,11 @@ export function useOutlierGame() {
         excludeSessionIds: recentSessionIds,
       });
       if (selection.puzzles.length === 0) return;
-      launchSession('journey', selection.puzzles, { levelId, isReplay });
+      launchSession('journey', selection.puzzles, {
+        levelId,
+        isReplay,
+        recycledCount: selection.recycledCount,
+      });
     },
     [launchSession]
   );
@@ -449,10 +534,11 @@ export function useOutlierGame() {
       };
 
       const nextAttempts = [...attempts, attempt];
+      const nextScore = sessionScore + pointsEarned;
       setAttempts(nextAttempts);
       attemptsRef.current = nextAttempts;
       setCurrentStreak(nextStreak);
-      setSessionScore((prev) => prev + pointsEarned);
+      setSessionScore(nextScore);
       setFeedback({
         selectedOptionId: optionId,
         isCorrect,
@@ -461,6 +547,26 @@ export function useOutlierGame() {
       });
 
       const timing = getTimingConfig(mode);
+      // Checkpoint next index immediately after answering in non-timed modes
+      if (!timing.hasCountdown && currentIndex + 1 < puzzles.length) {
+        persistCheckpoint({
+          sessionId: sessionIdRef.current,
+          mode,
+          levelId: activeLevelId,
+          dailyKey: mode === 'daily' ? activeDailyKey : undefined,
+          friendSeed: activeFriendSeed,
+          tournamentId: activeTournamentId,
+          seasonalEventId: activeSeasonalId,
+          puzzleIds: puzzles.map((p) => p.id),
+          currentIndex: currentIndex + 1,
+          attempts: nextAttempts,
+          currentStreak: nextStreak,
+          sessionScore: nextScore,
+          recycledCount,
+          savedAt: new Date().toISOString(),
+        });
+      }
+
       if (timing.autoAdvanceOnAnswerMs !== null) {
         blitzAdvanceRef.current = window.setTimeout(() => {
           const nextIdx = currentIndex + 1;
@@ -480,10 +586,17 @@ export function useOutlierGame() {
       currentIndex,
       currentStreak,
       attempts,
+      sessionScore,
       mode,
       activeLevelId,
+      activeDailyKey,
+      activeFriendSeed,
+      activeTournamentId,
+      activeSeasonalId,
+      recycledCount,
       preferences.soundEnabled,
       preferences.hapticsEnabled,
+      persistCheckpoint,
       finalizeSession,
     ]
   );
@@ -553,6 +666,7 @@ export function useOutlierGame() {
     const empty = storageRepository.resetProgress();
     progressRef.current = empty;
     setProgress(empty);
+    setActiveCheckpoint(null);
     setSelectedWorldId('observation');
   }, []);
 
@@ -569,6 +683,10 @@ export function useOutlierGame() {
     progress,
     preferences,
     updatePreferences,
+    activeCheckpoint,
+    resumeCheckpoint,
+    discardCheckpoint,
+    recycledCount,
     mode,
     activeSessionId,
     activeLevelId,

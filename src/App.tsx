@@ -1,16 +1,17 @@
 import { BottomNav } from './components/BottomNav';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { SettingsSheet } from './components/SettingsSheet';
 import { TopBar } from './components/TopBar';
 import { useOutlierGame } from './hooks/useOutlierGame';
 import { AdminScreen } from './screens/AdminScreen';
-import { BlitzScreen } from './screens/BlitzScreen';
+import { CompeteScreen } from './screens/CompeteScreen';
 import { CompletionScreen } from './screens/CompletionScreen';
 import { DailyScreen } from './screens/DailyScreen';
 import { GameplayScreen } from './screens/GameplayScreen';
 import { JourneyMapScreen } from './screens/JourneyMapScreen';
 import { MasteryScreen } from './screens/MasteryScreen';
 
-export function App() {
+function OutlierShell() {
   const game = useOutlierGame();
 
   const handleToggleTheme = () => {
@@ -34,7 +35,7 @@ export function App() {
     } else if (game.lastResult.mode === 'friend' && game.lastResult.friendSeed) {
       game.startFriendChallenge(game.lastResult.friendSeed);
     } else {
-      game.exitToHub('journey');
+      game.exitToHub('play');
     }
   };
 
@@ -46,19 +47,23 @@ export function App() {
           progress={game.progress}
           onToggleTheme={handleToggleTheme}
           onOpenSettings={() => game.setSettingsOpen(true)}
-          onLogoClick={() => game.exitToHub('journey')}
+          onLogoClick={() => game.exitToHub('play')}
         />
       )}
 
       {game.screen === 'hub' && (
         <>
-          {game.activeTab === 'journey' && (
+          {game.activeTab === 'play' && (
             <JourneyMapScreen
               progress={game.progress}
               preferences={game.preferences}
               selectedWorldId={game.selectedWorldId}
+              activeCheckpoint={game.activeCheckpoint}
               onSelectWorld={game.setSelectedWorldId}
               onStartLevel={(id) => game.startLevel(id, false)}
+              onResumeCheckpoint={game.resumeCheckpoint}
+              onDiscardCheckpoint={game.discardCheckpoint}
+              onStartSeasonalEvent={game.startSeasonalEvent}
             />
           )}
 
@@ -67,21 +72,19 @@ export function App() {
               progress={game.progress}
               dailyKey={game.dailyKey}
               onStartDaily={game.startDaily}
-              onStartWeeklyTournament={game.startWeeklyTournament}
-              onStartSeasonalEvent={game.startSeasonalEvent}
             />
           )}
 
-          {game.activeTab === 'blitz' && (
-            <BlitzScreen progress={game.progress} onStartBlitz={game.startBlitz} />
-          )}
-
-          {game.activeTab === 'mastery' && (
-            <MasteryScreen
+          {game.activeTab === 'compete' && (
+            <CompeteScreen
               progress={game.progress}
+              onStartWeeklyTournament={game.startWeeklyTournament}
+              onStartBlitz={game.startBlitz}
               onStartFriendChallenge={game.startFriendChallenge}
             />
           )}
+
+          {game.activeTab === 'profile' && <MasteryScreen progress={game.progress} />}
 
           <BottomNav
             activeTab={game.activeTab}
@@ -97,6 +100,7 @@ export function App() {
           levelId={game.activeLevelId}
           friendSeed={game.activeFriendSeed}
           referralCode={game.progress.playerReferralCode}
+          recycledCount={game.recycledCount}
           puzzles={game.puzzles}
           currentPuzzle={game.currentPuzzle}
           currentIndex={game.currentIndex}
@@ -120,11 +124,11 @@ export function App() {
           reduceMotion={game.preferences.reduceMotion}
           onNextLevel={(id) => game.startLevel(id, false)}
           onReplay={handleReplayLast}
-          onBackToMap={() => game.exitToHub('journey')}
+          onBackToMap={() => game.exitToHub('play')}
         />
       )}
 
-      {game.screen === 'admin' && <AdminScreen onBack={() => game.exitToHub('journey')} />}
+      {game.screen === 'admin' && <AdminScreen onBack={() => game.exitToHub('play')} />}
 
       <SettingsSheet
         open={game.settingsOpen}
@@ -135,6 +139,14 @@ export function App() {
         onClose={() => game.setSettingsOpen(false)}
       />
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <ErrorBoundary>
+      <OutlierShell />
+    </ErrorBoundary>
   );
 }
 

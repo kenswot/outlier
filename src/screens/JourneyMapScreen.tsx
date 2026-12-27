@@ -1,5 +1,6 @@
-import { Check, Lock, Play, Sparkles, Star } from 'lucide-react';
+import { ArrowRight, Check, Lock, Play, RotateCcw, Sparkles, Star, X } from 'lucide-react';
 import { HeroSpecimen } from '../components/HeroSpecimen';
+import { getActiveSeasonalEvent } from '../data/seasons';
 import { CHAPTERS, LEVELS, WORLDS, getLevelById } from '../data/worlds';
 import {
   getNextPlayableLevel,
@@ -8,38 +9,104 @@ import {
   isChapterCompleted,
   isLevelUnlocked,
 } from '../engine/progressionEngine';
+import type { ActiveSessionCheckpoint } from '../engine/storage';
 import type { PlayerPreferences, PlayerProgress, WorldId } from '../types/puzzle';
 
 interface JourneyMapScreenProps {
   progress: PlayerProgress;
   preferences: PlayerPreferences;
   selectedWorldId: WorldId;
+  activeCheckpoint: ActiveSessionCheckpoint | null;
   onSelectWorld: (worldId: WorldId) => void;
   onStartLevel: (levelId: string) => void;
+  onResumeCheckpoint: () => void;
+  onDiscardCheckpoint: () => void;
+  onStartSeasonalEvent: () => void;
 }
 
 export function JourneyMapScreen({
   progress,
   preferences,
   selectedWorldId,
+  activeCheckpoint,
   onSelectWorld,
   onStartLevel,
+  onResumeCheckpoint,
+  onDiscardCheckpoint,
+  onStartSeasonalEvent,
 }: JourneyMapScreenProps) {
   const nextPlayableId = getNextPlayableLevel(progress);
   const nextPlayableLevel = getLevelById(nextPlayableId) ?? LEVELS[0];
   const activeSummary = getWorldSummary(selectedWorldId, progress);
   const totalStars = getTotalStars(progress);
-  const isNewPlayer = progress.totalPuzzlesPlayed === 0;
+  const isNewPlayer = progress.totalPuzzlesPlayed === 0 && !activeCheckpoint;
 
-  // Determine the best level CTA inside the currently viewed world
+  const seasonal = getActiveSeasonalEvent();
+  const seasonalDone = progress.completedSeasonalIds.includes(seasonal.id);
+
   const worldPlayableLevel =
     activeSummary.levels.find(
       (l) => isLevelUnlocked(l.id, progress) && (progress.levelRecords[l.id]?.stars ?? 0) === 0
     ) ?? activeSummary.levels[0];
 
+  const checkpointLevel = activeCheckpoint?.levelId
+    ? getLevelById(activeCheckpoint.levelId)
+    : undefined;
+
   return (
     <main className="mx-auto w-full max-w-lg px-4 pt-2 pb-24">
-      {/* First-time Onboarding Spark: Live Playable Micro-Specimen */}
+      {/* Mid-Session Resume Banner (Recovery State) */}
+      {activeCheckpoint && (
+        <section
+          id="resume-session-banner"
+          className="mb-4 flex items-center justify-between gap-3 rounded-2xl border p-3.5"
+          style={{
+            backgroundColor: 'var(--accent-primary-soft)',
+            borderColor: 'var(--accent-primary)',
+          }}
+        >
+          <div className="min-w-0">
+            <div
+              className="font-mono-num text-[10px] font-bold tracking-wider uppercase"
+              style={{ color: 'var(--accent-primary)' }}
+            >
+              In-Progress Run Saved
+            </div>
+            <div className="truncate text-sm font-bold">
+              {checkpointLevel
+                ? `Level ${checkpointLevel.number}: ${checkpointLevel.title}`
+                : activeCheckpoint.mode === 'daily'
+                  ? 'Daily Outlier'
+                  : 'Active Run'}{' '}
+              · Puzzle {activeCheckpoint.currentIndex + 1}/{activeCheckpoint.puzzleIds.length}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              id="resume-session-btn"
+              type="button"
+              onClick={onResumeCheckpoint}
+              className="btn-primary-tactile inline-flex cursor-pointer items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Resume</span>
+            </button>
+            <button
+              id="discard-session-btn"
+              type="button"
+              onClick={onDiscardCheckpoint}
+              aria-label="Discard saved run"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* First-Time Onboarding Spark */}
       {isNewPlayer && (
         <div className="mb-4">
           <HeroSpecimen
@@ -51,7 +118,7 @@ export function JourneyMapScreen({
         </div>
       )}
 
-      {/* World Selector Strip (6 Worlds) */}
+      {/* 6-World Selector Strip */}
       <section aria-label="Game Worlds" className="mb-4">
         <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
           {WORLDS.map((w) => {
@@ -90,7 +157,7 @@ export function JourneyMapScreen({
                   <div className="font-mono-num text-[10px]" style={{ color: 'var(--ink-muted)' }}>
                     {summary.unlocked
                       ? `${summary.starsEarned}/${summary.starsMax} ★`
-                      : `${w.unlockStarsRequired} ★ to unlock`}
+                      : `${w.unlockStarsRequired} ★`}
                   </div>
                 </div>
               </button>
@@ -99,9 +166,9 @@ export function JourneyMapScreen({
         </div>
       </section>
 
-      {/* Active World Banner Card */}
+      {/* Active World Header + Single Primary CTA */}
       <section
-        className="outlier-card mb-5 overflow-hidden rounded-3xl p-5"
+        className="outlier-card mb-5 rounded-3xl p-5"
         style={{
           borderColor: activeSummary.unlocked ? activeSummary.world.accentVar : 'var(--border-subtle)',
         }}
@@ -137,7 +204,6 @@ export function JourneyMapScreen({
           </div>
         </div>
 
-        {/* World Progress Bar */}
         <div
           className="mt-4 h-1.5 w-full overflow-hidden rounded-full"
           style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
@@ -151,7 +217,6 @@ export function JourneyMapScreen({
           />
         </div>
 
-        {/* Primary World Action or Unlock Requirement */}
         <div className="mt-4">
           {activeSummary.unlocked && worldPlayableLevel ? (
             <button
@@ -175,8 +240,8 @@ export function JourneyMapScreen({
               <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--ink-secondary)' }}>
                 <Lock className="h-4 w-4 shrink-0" />
                 <span>
-                  Earn {Math.max(0, activeSummary.world.unlockStarsRequired - totalStars)} more ★ or complete World{' '}
-                  {activeSummary.world.index - 1} to unlock
+                  Earn {Math.max(0, activeSummary.world.unlockStarsRequired - totalStars)} more ★ or
+                  complete World {activeSummary.world.index - 1}
                 </span>
               </div>
               <button
@@ -202,7 +267,6 @@ export function JourneyMapScreen({
 
           return (
             <div key={chapter.id} className="outlier-stage rounded-3xl p-4 sm:p-5">
-              {/* Chapter Header */}
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <span
@@ -243,7 +307,6 @@ export function JourneyMapScreen({
                 )}
               </div>
 
-              {/* Winding Path Nodes */}
               <div className="relative space-y-3">
                 {chapterLevels.map((level, idx) => {
                   const unlocked = isLevelUnlocked(level.id, progress);
@@ -275,7 +338,7 @@ export function JourneyMapScreen({
                             : undefined
                         }
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex min-w-0 items-center gap-3">
                           <span
                             className="font-mono-num flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-base font-bold"
                             style={{
@@ -314,7 +377,6 @@ export function JourneyMapScreen({
                           </div>
                         </div>
 
-                        {/* 3-Star Indicator */}
                         <div className="flex shrink-0 items-center gap-0.5" aria-label={`${stars} of 3 stars`}>
                           {[1, 2, 3].map((s) => (
                             <Star
@@ -334,6 +396,32 @@ export function JourneyMapScreen({
             </div>
           );
         })}
+      </section>
+
+      {/* Compact Active Seasonal Showcase Strip */}
+      <section className="mt-5" aria-label="Seasonal Showcase">
+        <button
+          id="play-seasonal-event-btn"
+          type="button"
+          onClick={onStartSeasonalEvent}
+          className="outlier-tile outlier-tile-interactive flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl p-4 text-left"
+          style={{ borderColor: seasonal.accentVar }}
+        >
+          <div className="min-w-0">
+            <span
+              className="font-mono-num inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.12em] uppercase"
+              style={{ color: seasonal.accentVar }}
+            >
+              <Sparkles className="h-3 w-3" />
+              {seasonal.themeTag}
+            </span>
+            <div className="font-display text-lg font-semibold">{seasonal.title}</div>
+            <p className="truncate text-xs" style={{ color: 'var(--ink-secondary)' }}>
+              {seasonal.subtitle} · {seasonalDone ? 'Completed' : `+${seasonal.bonusXp} XP`}
+            </p>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0" style={{ color: seasonal.accentVar }} />
+        </button>
       </section>
     </main>
   );
