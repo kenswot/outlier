@@ -2,6 +2,7 @@ import { BottomNav } from './components/BottomNav';
 import { SettingsSheet } from './components/SettingsSheet';
 import { TopBar } from './components/TopBar';
 import { useOutlierGame } from './hooks/useOutlierGame';
+import { AdminScreen } from './screens/AdminScreen';
 import { BlitzScreen } from './screens/BlitzScreen';
 import { CompletionScreen } from './screens/CompletionScreen';
 import { DailyScreen } from './screens/DailyScreen';
@@ -114,11 +115,14 @@ export function App() {
         />
       )}
 
+      {game.screen === 'admin' && <AdminScreen onBack={() => game.exitToHub('journey')} />}
+
       <SettingsSheet
         open={game.settingsOpen}
         preferences={game.preferences}
         onUpdatePreferences={game.updatePreferences}
         onResetProgress={game.resetProgress}
+        onOpenAdmin={game.openAdmin}
         onClose={() => game.setSettingsOpen(false)}
       />
     </div>

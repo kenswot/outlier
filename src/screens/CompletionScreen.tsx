@@ -310,6 +310,7 @@ export function CompletionScreen({
               {result.attempts.map((attempt, idx) => {
                 const puzzle = result.puzzles[idx];
                 if (!puzzle) return null;
+                const selectedOpt = puzzle.options.find((o) => o.id === attempt.selectedOptionId);
                 const correctOpt = puzzle.options.find((o) =>
                   puzzle.correctOptionIds.includes(o.id)
                 );
@@ -338,14 +339,26 @@ export function CompletionScreen({
                       </span>
                     </div>
                     <p className="mt-1 text-xs font-semibold">{puzzle.prompt}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold">
+                      {selectedOpt && (
+                        <span
+                          style={{
+                            color: attempt.isCorrect ? 'var(--state-correct)' : 'var(--state-incorrect)',
+                          }}
+                        >
+                          Your answer: {selectedOpt.label}
+                        </span>
+                      )}
+                      {correctOpt && !attempt.isCorrect && (
+                        <span style={{ color: 'var(--state-correct)' }}>
+                          Correct: {correctOpt.label}{' '}
+                          {correctOpt.proofLabel ? `(${correctOpt.proofLabel})` : ''}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1 text-xs" style={{ color: 'var(--ink-secondary)' }}>
                       {puzzle.explanation}
                     </p>
-                    {correctOpt && (
-                      <div className="mt-1.5 text-[11px] font-semibold" style={{ color: 'var(--state-correct)' }}>
-                        Outlier: {correctOpt.label} {correctOpt.proofLabel ? `(${correctOpt.proofLabel})` : ''}
-                      </div>
-                    )}
                   </div>
                 );
               })}

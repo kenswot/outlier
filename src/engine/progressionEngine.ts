@@ -7,9 +7,11 @@ import type {
   PlayerProgress,
   Puzzle,
   PuzzleAttempt,
+  SavedSessionRecord,
   SessionResult,
   WorldId,
 } from '../types/puzzle';
+import { recordEncounter } from './antiRepetition';
 
 const PUZZLE_XP: Record<Difficulty, number> = {
   easy: 20,
@@ -19,7 +21,7 @@ const PUZZLE_XP: Record<Difficulty, number> = {
 
 export function createEmptyProgress(): PlayerProgress {
   return {
-    version: 2,
+    version: 3,
     xp: 0,
     totalPuzzlesSolved: 0,
     totalPuzzlesPlayed: 0,
@@ -29,6 +31,8 @@ export function createEmptyProgress(): PlayerProgress {
     longestDailyStreak: 0,
     dailyRecords: {},
     levelRecords: {},
+    encounterHistory: {},
+    sessionHistory: [],
     unlockedAchievements: [],
     solvedPuzzleIds: [],
     blitzBestScore: 0,
@@ -83,11 +87,9 @@ export function isLevelUnlocked(levelId: string, progress: PlayerProgress): bool
 
   if (!isWorldUnlocked(level.worldId, progress)) return false;
 
-  // First level of an unlocked world is immediately playable
   const worldLevels = LEVELS.filter((l) => l.worldId === level.worldId);
   if (worldLevels[0]?.id === level.id) return true;
 
-  // Otherwise requires at least 1 star on the previous level
   const prevLevel = LEVELS.find((l) => l.number === level.number - 1);
   if (!prevLevel) return true;
   return (progress.levelRecords[prevLevel.id]?.stars ?? 0) >= 1;
@@ -154,6 +156,7 @@ function evaluateAchievements(
 export function applySessionOutcome(
   current: PlayerProgress,
   params: {
+    sessionId: string;
     mode: GameMode;
     puzzles: Puzzle[];
     attempts: PuzzleAttempt[];
@@ -162,7 +165,7 @@ export function applySessionOutcome(
     friendSeed?: string;
   }
 ): { nextProgress: PlayerProgress; result: SessionResult } {
-  const { mode, puzzles, attempts, levelId, dailyKey, friendSeed } = params;
+  const { sessionId, mode, puzzles, attempts, levelId, dailyKey, friendSeed } = params;
   const totalCount = attempts.length;
   const correctCount = attempts.filter((a) => a.isCorrect).length;
   const totalScore = attempts.reduce((sum, a) => sum + a.pointsEarned, 0);
@@ -183,13 +186,39 @@ export function applySessionOutcome(
   const starsEarned = mode === 'journey' ? calculateStars(correctCount, totalCount) : 0;
   const completedAt = new Date().toISOString();
 
-  // Base XP from solved puzzles
+  // Prevent duplicate processing if the exact same sessionId was already recorded
+  if (current.sessionHistory.some((s) => s.sessionId === sessionId)) {
+    return {
+      nextProgress: current,
+      result: {
+        sessionId,
+        mode,
+        levelId,
+        dailyKey,
+        friendSeed,
+        puzzles,
+        attempts,
+        totalScore,
+        correctCount,
+        totalCount,
+        accuracy,
+        totalTimeMs,
+        bestStreakInSession: bestStreak,
+        starsEarned,
+        xpEarned: 0,
+        previousXp: current.xp,
+        newXp: current.xp,
+        newlyUnlockedAchievements: [],
+        completedAt,
+      },
+    };
+  }
+
   let xpEarned = attempts.reduce(
     (sum, a) => sum + (a.isCorrect ? PUZZLE_XP[a.difficulty] : 5),
     0
   );
 
-  // Clone mutable progress maps
   const solvedSet = new Set(current.solvedPuzzleIds);
   const nextFamilyStats: PlayerProgress['familyStats'] = {
     SEE: { ...current.familyStats.SEE },
@@ -199,11 +228,25 @@ export function applySessionOutcome(
     TWIST: { ...current.familyStats.TWIST },
   };
 
+  let nextEncounterHistory = { ...current.encounterHistory };
+
   for (const attempt of attempts) {
     nextFamilyStats[attempt.family].played += 1;
     if (attempt.isCorrect) {
       nextFamilyStats[attempt.family].correct += 1;
       solvedSet.add(attempt.puzzleId);
+    }
+    // Ensure encounter is recorded (idempotent if already recorded live during play)
+    const existingEnc = nextEncounterHistory[attempt.puzzleId];
+    if (!existingEnc || existingEnc.lastSessionId !== sessionId) {
+      nextEncounterHistory = recordEncounter(nextEncounterHistory, {
+        puzzleId: attempt.puzzleId,
+        mode,
+        levelId,
+        isCorrect: attempt.isCorrect,
+        sessionId,
+        timestamp: completedAt,
+      });
     }
   }
 
@@ -248,7 +291,6 @@ export function applySessionOutcome(
         levelUnlockedId = nextLevel.id;
       }
 
-      // Check chapter / world completion using temporary progress
       const tempProgress: PlayerProgress = {
         ...current,
         levelRecords: nextLevelRecords,
@@ -295,9 +337,23 @@ export function applySessionOutcome(
     blitzBestSolved = Math.max(blitzBestSolved, correctCount);
   }
 
+  const savedSession: SavedSessionRecord = {
+    sessionId,
+    mode,
+    levelId,
+    dailyKey,
+    friendSeed,
+    puzzleIds: puzzles.map((p) => p.id),
+    attempts,
+    totalScore,
+    accuracy,
+    starsEarned,
+    completedAt,
+  };
+
   const interimProgress: PlayerProgress = {
     ...current,
-    version: 2,
+    version: 3,
     xp: current.xp + xpEarned,
     totalPuzzlesSolved: current.totalPuzzlesSolved + correctCount,
     totalPuzzlesPlayed: current.totalPuzzlesPlayed + totalCount,
@@ -307,6 +363,8 @@ export function applySessionOutcome(
     longestDailyStreak,
     dailyRecords: nextDailyRecords,
     levelRecords: nextLevelRecords,
+    encounterHistory: nextEncounterHistory,
+    sessionHistory: [savedSession, ...current.sessionHistory].slice(0, 50),
     solvedPuzzleIds: Array.from(solvedSet),
     blitzBestScore,
     blitzBestSolved,
@@ -335,6 +393,7 @@ export function applySessionOutcome(
   };
 
   const result: SessionResult = {
+    sessionId,
     mode,
     levelId,
     dailyKey,

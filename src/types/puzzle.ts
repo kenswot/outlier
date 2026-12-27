@@ -14,6 +14,8 @@ export type GameMode = 'journey' | 'daily' | 'blitz' | 'friend';
 
 export type NavTab = 'journey' | 'daily' | 'blitz' | 'mastery';
 
+export type ValidationStatus = 'approved' | 'pending' | 'rejected';
+
 export type PuzzleLayout =
   | 'grid-2x2'
   | 'optical-3x3'
@@ -56,7 +58,7 @@ export type SeeVisualSpec =
     }
   | {
       kind: 'bars-rhythm';
-      heights: [number, number, number, number]; // 1..4
+      heights: [number, number, number, number];
     }
   | {
       kind: 'field-shape';
@@ -66,8 +68,8 @@ export type SeeVisualSpec =
     }
   | {
       kind: 'clock-dial';
-      hour: number; // 1..12
-      minute: number; // 0..59
+      hour: number;
+      minute: number;
     };
 
 export interface PuzzleOption {
@@ -78,38 +80,51 @@ export interface PuzzleOption {
   visual?: SeeVisualSpec;
 }
 
+export interface PuzzleScoringConfig {
+  basePoints: number;
+  maxStreakBonus: number;
+  maxSpeedBonus: number;
+}
+
 export interface Puzzle {
   id: string;
   worldId: WorldId;
   family: PuzzleFamily;
+  category?: string;
+  subcategory?: string;
   layout: PuzzleLayout;
   type: string;
   difficulty: Difficulty;
   prompt: string;
-  premise?: string; // Optional logical rule or scenario box for clue-elimination & twist puzzles
+  premise?: string;
   options: PuzzleOption[];
   correctOptionIds: string[];
   preserveOrder?: boolean;
   explanation: string;
   ruleTag: string;
+  estimatedTimeSec?: number;
+  scoringConfig?: PuzzleScoringConfig;
+  validationStatus?: ValidationStatus;
+  fingerprint?: string;
 }
 
 export interface LevelDefinition {
-  id: string; // e.g. 'w1-c1-l1'
-  number: number; // 1..24
+  id: string;
+  number: number;
   worldId: WorldId;
   chapterId: string;
   title: string;
   subtitle: string;
   difficulty: Difficulty;
-  puzzleIds: string[];
+  puzzleIds: string[]; // Preferred initial puzzles; Replay dynamically draws fresh unseen puzzles
+  puzzleCount?: number;
   xpReward: number;
 }
 
 export interface ChapterDefinition {
   id: string;
   worldId: WorldId;
-  index: number; // 1 or 2
+  index: number;
   title: string;
   subtitle: string;
   levelIds: string[];
@@ -118,7 +133,7 @@ export interface ChapterDefinition {
 
 export interface WorldDefinition {
   id: WorldId;
-  index: number; // 1..6
+  index: number;
   name: string;
   subtitle: string;
   description: string;
@@ -131,9 +146,9 @@ export interface WorldDefinition {
 
 export interface LevelRecord {
   levelId: string;
-  stars: number; // 0..3
+  stars: number;
   bestScore: number;
-  bestAccuracy: number; // 0..100
+  bestAccuracy: number;
   attemptsCount: number;
   completedAt: string;
 }
@@ -144,6 +159,31 @@ export interface DailyRecord {
   correctCount: number;
   totalCount: number;
   timeMs: number;
+  completedAt: string;
+}
+
+export interface PuzzleEncounterRecord {
+  puzzleId: string;
+  firstEncounteredAt: string;
+  lastEncounteredAt: string;
+  encounterCount: number;
+  lastMode: GameMode;
+  lastLevelId?: string;
+  lastCorrect: boolean;
+  lastSessionId: string;
+}
+
+export interface SavedSessionRecord {
+  sessionId: string;
+  mode: GameMode;
+  levelId?: string;
+  dailyKey?: string;
+  friendSeed?: string;
+  puzzleIds: string[];
+  attempts: PuzzleAttempt[];
+  totalScore: number;
+  accuracy: number;
+  starsEarned: number;
   completedAt: string;
 }
 
@@ -186,6 +226,7 @@ export interface PuzzleAttempt {
 }
 
 export interface SessionResult {
+  sessionId: string;
   mode: GameMode;
   levelId?: string;
   dailyKey?: string;
@@ -198,7 +239,7 @@ export interface SessionResult {
   accuracy: number;
   totalTimeMs: number;
   bestStreakInSession: number;
-  starsEarned: number; // 0..3 for Journey
+  starsEarned: number;
   xpEarned: number;
   previousXp: number;
   newXp: number;
@@ -215,7 +256,7 @@ export interface FamilyStats {
 }
 
 export interface PlayerProgress {
-  version: 2;
+  version: 3;
   xp: number;
   totalPuzzlesSolved: number;
   totalPuzzlesPlayed: number;
@@ -225,6 +266,8 @@ export interface PlayerProgress {
   longestDailyStreak: number;
   dailyRecords: Record<string, DailyRecord>;
   levelRecords: Record<string, LevelRecord>;
+  encounterHistory: Record<string, PuzzleEncounterRecord>;
+  sessionHistory: SavedSessionRecord[];
   unlockedAchievements: AchievementId[];
   solvedPuzzleIds: string[];
   blitzBestScore: number;

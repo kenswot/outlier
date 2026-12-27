@@ -1,17 +1,24 @@
-import { PUZZLES, getPuzzleById } from '../data/puzzles';
 import { getLevelById } from '../data/worlds';
-import type { Difficulty, Puzzle, PuzzleFamily, SessionResult } from '../types/puzzle';
-
-const DIFFICULTY_WEIGHT: Record<Difficulty, number> = {
-  easy: 1,
-  medium: 2,
-  hard: 3,
-};
+import type {
+  Difficulty,
+  Puzzle,
+  PuzzleEncounterRecord,
+  PuzzleFamily,
+  SessionResult,
+} from '../types/puzzle';
+import { selectEligiblePuzzles, type SelectionResponse } from './antiRepetition';
+import { puzzleCatalog } from './puzzleCatalog';
 
 const BASE_POINTS: Record<Difficulty, number> = {
   easy: 100,
   medium: 150,
   hard: 225,
+};
+
+const DIFFICULTY_WEIGHT: Record<Difficulty, number> = {
+  easy: 1,
+  medium: 2,
+  hard: 3,
 };
 
 function createSeededRandom(seed: number): () => number {
@@ -32,6 +39,11 @@ function hashString(value: string): number {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
+}
+
+export function generateSessionId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `sess-${Date.now().toString(36)}-${rand}`;
 }
 
 export function shuffleWithRng<T>(items: readonly T[], rng: () => number): T[] {
@@ -111,22 +123,56 @@ function sortByProgressiveDifficulty(puzzles: Puzzle[]): Puzzle[] {
   return [...puzzles].sort((a, b) => DIFFICULTY_WEIGHT[a.difficulty] - DIFFICULTY_WEIGHT[b.difficulty]);
 }
 
-export function buildLevelPuzzles(levelId: string, rng: () => number = Math.random): Puzzle[] {
+/**
+ * Selects fresh, player-unseen puzzles for a Journey Level using the
+ * player-specific anti-repetition engine. On initial play, prefers the level's
+ * signature puzzles if unseen; on Replay (or if already seen elsewhere),
+ * dynamically draws fresh unseen puzzles matching the level's world & difficulty.
+ */
+export function buildLevelPuzzles(
+  levelId: string,
+  encounterHistory: Record<string, PuzzleEncounterRecord> = {},
+  options?: {
+    catalog?: readonly Puzzle[];
+    excludeSessionIds?: readonly string[];
+    rng?: () => number;
+  }
+): SelectionResponse {
   const level = getLevelById(levelId);
-  if (!level) return [];
-  return level.puzzleIds
-    .map((id) => getPuzzleById(id))
-    .filter((p): p is Puzzle => Boolean(p))
-    .map((p) => shufflePuzzleOptions(p, rng));
+  if (!level) {
+    return { puzzles: [], exhaustionTierUsed: 'exact-unseen', recycledCount: 0 };
+  }
+
+  const rng = options?.rng ?? Math.random;
+  const catalog = options?.catalog ?? puzzleCatalog.getApprovedPuzzles();
+  const count = level.puzzleCount ?? level.puzzleIds.length;
+
+  const selection = selectEligiblePuzzles({
+    catalog,
+    encounterHistory,
+    count,
+    worldId: level.worldId,
+    difficulty: level.difficulty,
+    preferredPuzzleIds: level.puzzleIds,
+    allowCrossWorldFallback: true,
+    excludeSessionIds: options?.excludeSessionIds,
+    rng,
+  });
+
+  return {
+    ...selection,
+    puzzles: selection.puzzles.map((p) => shufflePuzzleOptions(p, rng)),
+  };
 }
 
 /**
- * Deterministic 5-puzzle Daily Outlier spanning all 5 puzzle families
- * (SEE, THINK, LOGIC, CRACK, TWIST) arranged in progressive difficulty.
+ * Shared Daily Outlier exception: deterministically serves the EXACT same
+ * 5-puzzle set to every player worldwide on a given calendar date, intentionally
+ * bypassing per-player encounter exclusion.
  */
 export function getDailySessionPuzzles(
   dailyKey: string = getDailyKey(),
-  catalog: readonly Puzzle[] = PUZZLES
+  catalog: readonly Puzzle[] = puzzleCatalog.getApprovedPuzzles()
 ): Puzzle[] {
   const rng = createSeededRandom(hashString(`outlier-daily-v2-${dailyKey}`));
   const families: PuzzleFamily[] = ['SEE', 'THINK', 'LOGIC', 'CRACK', 'TWIST'];
@@ -148,10 +194,6 @@ export function getDailySessionPuzzles(
   return sortByProgressiveDifficulty(picked).map((p) => shufflePuzzleOptions(p, rng));
 }
 
-/**
- * Generates a deterministic 5-puzzle Friend Challenge keyed to a shareable seed code
- * (e.g., "OUT-7K3M") so two players with the same link play the exact same 5 puzzles.
- */
 export function generateFriendSeed(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -163,7 +205,7 @@ export function generateFriendSeed(): string {
 
 export function buildFriendChallengePuzzles(
   seed: string,
-  catalog: readonly Puzzle[] = PUZZLES
+  catalog: readonly Puzzle[] = puzzleCatalog.getApprovedPuzzles()
 ): Puzzle[] {
   const rng = createSeededRandom(hashString(`outlier-friend-${seed.toUpperCase()}`));
   const families: PuzzleFamily[] = ['SEE', 'THINK', 'LOGIC', 'CRACK', 'TWIST'];
@@ -185,24 +227,43 @@ export function buildFriendChallengePuzzles(
 }
 
 /**
- * Builds a progressive-difficulty Blitz queue (easy → medium → hard) for 60s arcade runs.
+ * Builds a progressive-difficulty Blitz queue prioritizing unseen puzzles first
+ * via the anti-repetition engine before gracefully falling back to LRU recycling.
  */
 export function buildBlitzQueue(
-  catalog: readonly Puzzle[] = PUZZLES,
+  encounterHistory: Record<string, PuzzleEncounterRecord> = {},
+  catalog: readonly Puzzle[] = puzzleCatalog.getApprovedPuzzles(),
   rng: () => number = Math.random
 ): Puzzle[] {
-  const easy = shuffleWithRng(catalog.filter((p) => p.difficulty === 'easy'), rng);
-  const medium = shuffleWithRng(catalog.filter((p) => p.difficulty === 'medium'), rng);
-  const hard = shuffleWithRng(catalog.filter((p) => p.difficulty === 'hard'), rng);
+  const easyUnseen = shuffleWithRng(
+    catalog.filter((p) => p.difficulty === 'easy' && !encounterHistory[p.id]),
+    rng
+  );
+  const medUnseen = shuffleWithRng(
+    catalog.filter((p) => p.difficulty === 'medium' && !encounterHistory[p.id]),
+    rng
+  );
+  const hardUnseen = shuffleWithRng(
+    catalog.filter((p) => p.difficulty === 'hard' && !encounterHistory[p.id]),
+    rng
+  );
 
-  // Interleave smoothly: 5 easy -> 8 medium -> remaining mixed
-  const ordered = [
-    ...easy.slice(0, 5),
-    ...medium.slice(0, 8),
-    ...shuffleWithRng([...easy.slice(5), ...medium.slice(8), ...hard], rng),
+  const unseenOrdered = [
+    ...easyUnseen.slice(0, 6),
+    ...medUnseen.slice(0, 10),
+    ...shuffleWithRng([...easyUnseen.slice(6), ...medUnseen.slice(10), ...hardUnseen], rng),
   ];
 
-  return ordered.map((p) => shufflePuzzleOptions(p, rng));
+  // Append LRU-ordered seen puzzles at the tail only if player outruns entire unseen pool
+  const seenLru = catalog
+    .filter((p) => Boolean(encounterHistory[p.id]))
+    .sort((a, b) => {
+      const tA = Date.parse(encounterHistory[a.id].lastEncounteredAt);
+      const tB = Date.parse(encounterHistory[b.id].lastEncounteredAt);
+      return tA - tB;
+    });
+
+  return [...unseenOrdered, ...seenLru].map((p) => shufflePuzzleOptions(p, rng));
 }
 
 export function formatDuration(ms: number): string {

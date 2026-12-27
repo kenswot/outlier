@@ -1,7 +1,8 @@
 import { createEmptyProgress } from './progressionEngine';
 import type { PlayerPreferences, PlayerProgress } from '../types/puzzle';
 
-const PROGRESS_KEY = 'outlier.progress.v2';
+const PROGRESS_KEY_V3 = 'outlier.progress.v3';
+const PROGRESS_KEY_V2 = 'outlier.progress.v2';
 const PREFERENCES_KEY = 'outlier.preferences.v1';
 
 /**
@@ -36,16 +37,20 @@ export class LocalStorageRepository implements ProgressRepository {
   loadProgress(): PlayerProgress {
     if (typeof window === 'undefined') return createEmptyProgress();
     try {
-      const raw = window.localStorage.getItem(PROGRESS_KEY);
+      const raw =
+        window.localStorage.getItem(PROGRESS_KEY_V3) ??
+        window.localStorage.getItem(PROGRESS_KEY_V2);
       if (!raw) return createEmptyProgress();
       const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
       const base = createEmptyProgress();
       return {
         ...base,
         ...parsed,
-        version: 2,
+        version: 3,
         dailyRecords: parsed.dailyRecords ?? {},
         levelRecords: parsed.levelRecords ?? {},
+        encounterHistory: parsed.encounterHistory ?? {},
+        sessionHistory: Array.isArray(parsed.sessionHistory) ? parsed.sessionHistory : [],
         unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
           ? parsed.unlockedAchievements
           : [],
@@ -66,9 +71,9 @@ export class LocalStorageRepository implements ProgressRepository {
   saveProgress(progress: PlayerProgress): void {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+      window.localStorage.setItem(PROGRESS_KEY_V3, JSON.stringify(progress));
     } catch {
-      // Gracefully ignore quota or private-mode storage errors
+      // Gracefully ignore storage quota / private-mode errors
     }
   }
 
@@ -106,7 +111,7 @@ export class LocalStorageRepository implements ProgressRepository {
     try {
       window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
     } catch {
-      // Ignore storage errors
+      // Ignore
     }
   }
 }

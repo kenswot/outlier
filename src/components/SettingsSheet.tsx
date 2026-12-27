@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Moon, RotateCcw, Smartphone, Sparkles, Sun, Volume2, VolumeX, X } from 'lucide-react';
+import { Database, Moon, RotateCcw, Smartphone, Sparkles, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import type { PlayerPreferences } from '../types/puzzle';
 
 interface SettingsSheetProps {
@@ -7,6 +7,7 @@ interface SettingsSheetProps {
   preferences: PlayerPreferences;
   onUpdatePreferences: (patch: Partial<PlayerPreferences>) => void;
   onResetProgress: () => void;
+  onOpenAdmin?: () => void;
   onClose: () => void;
 }
 
@@ -15,6 +16,7 @@ export function SettingsSheet({
   preferences,
   onUpdatePreferences,
   onResetProgress,
+  onOpenAdmin,
   onClose,
 }: SettingsSheetProps) {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -148,11 +150,23 @@ export function SettingsSheet({
           />
         </div>
 
-        {/* Local progress reset */}
+        {/* Internal Content Admin & Progress Reset */}
         <div
-          className="mt-6 border-t pt-4"
+          className="mt-6 flex flex-col gap-3 border-t pt-4"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
+          {onOpenAdmin && (
+            <button
+              id="open-admin-btn"
+              type="button"
+              onClick={onOpenAdmin}
+              className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold transition-opacity hover:opacity-80"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              <Database className="h-3.5 w-3.5" />
+              <span>Content Admin &amp; Validation Library</span>
+            </button>
+          )}
           {!confirmReset ? (
             <button
               id="reset-progress-btn"

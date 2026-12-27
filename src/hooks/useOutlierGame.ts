@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLevelById } from '../data/worlds';
+import { recordEncounter } from '../engine/antiRepetition';
 import { triggerHaptic } from '../engine/haptics';
 import {
   applySessionOutcome,
@@ -10,12 +11,14 @@ import {
   buildFriendChallengePuzzles,
   buildLevelPuzzles,
   calculatePoints,
+  generateSessionId,
   getDailyKey,
   getDailySessionPuzzles,
   validateAnswer,
 } from '../engine/puzzleEngine';
 import { soundEngine } from '../engine/sound';
 import { storageRepository } from '../engine/storage';
+import { getTimingConfig } from '../engine/timingConfig';
 import type {
   GameMode,
   NavTab,
@@ -27,7 +30,7 @@ import type {
   WorldId,
 } from '../types/puzzle';
 
-export type AppScreen = 'hub' | 'playing' | 'completion';
+export type AppScreen = 'hub' | 'playing' | 'completion' | 'admin';
 
 export interface ActiveFeedback {
   selectedOptionId: string;
@@ -35,8 +38,6 @@ export interface ActiveFeedback {
   pointsEarned: number;
   streakCount: number;
 }
-
-const BLITZ_DURATION_SEC = 60;
 
 export function useOutlierGame() {
   const [screen, setScreen] = useState<AppScreen>('hub');
@@ -52,6 +53,7 @@ export function useOutlierGame() {
   });
 
   const [mode, setMode] = useState<GameMode>('journey');
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => generateSessionId());
   const [activeLevelId, setActiveLevelId] = useState<string | undefined>(undefined);
   const [activeDailyKey, setActiveDailyKey] = useState<string>(() => getDailyKey());
   const [activeFriendSeed, setActiveFriendSeed] = useState<string | undefined>(undefined);
@@ -65,12 +67,15 @@ export function useOutlierGame() {
   const [lastResult, setLastResult] = useState<SessionResult | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Blitz countdown state
-  const [blitzSecondsLeft, setBlitzSecondsLeft] = useState(BLITZ_DURATION_SEC);
+  const [blitzSecondsLeft, setBlitzSecondsLeft] = useState(
+    getTimingConfig('blitz').durationSec ?? 60
+  );
 
   const puzzleStartRef = useRef<number>(Date.now());
   const attemptsRef = useRef<PuzzleAttempt[]>([]);
   const puzzlesRef = useRef<Puzzle[]>([]);
+  const progressRef = useRef<PlayerProgress>(progress);
+  const sessionIdRef = useRef<string>(activeSessionId);
   const blitzTimerRef = useRef<number | null>(null);
   const blitzAdvanceRef = useRef<number | null>(null);
 
@@ -81,6 +86,14 @@ export function useOutlierGame() {
   useEffect(() => {
     puzzlesRef.current = puzzles;
   }, [puzzles]);
+
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+
+  useEffect(() => {
+    sessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
 
   // Sync theme & reduce-motion to <html>
   useEffect(() => {
@@ -106,10 +119,12 @@ export function useOutlierGame() {
       finalMode: GameMode,
       finalPuzzles: Puzzle[],
       finalAttempts: PuzzleAttempt[],
-      opts?: { levelId?: string; dailyKey?: string; friendSeed?: string }
+      opts?: { sessionId?: string; levelId?: string; dailyKey?: string; friendSeed?: string }
     ) => {
       clearBlitzTimers();
-      const { nextProgress, result } = applySessionOutcome(progress, {
+      const sid = opts?.sessionId ?? sessionIdRef.current;
+      const { nextProgress, result } = applySessionOutcome(progressRef.current, {
+        sessionId: sid,
         mode: finalMode,
         puzzles: finalPuzzles,
         attempts: finalAttempts,
@@ -119,11 +134,16 @@ export function useOutlierGame() {
       });
 
       storageRepository.saveProgress(nextProgress);
+      progressRef.current = nextProgress;
       setProgress(nextProgress);
       setLastResult(result);
       setFeedback(null);
 
-      if (result.worldClearedName || result.chapterClearedTitle || result.newlyUnlockedAchievements.length > 0) {
+      if (
+        result.worldClearedName ||
+        result.chapterClearedTitle ||
+        result.newlyUnlockedAchievements.length > 0
+      ) {
         soundEngine.playUnlock(preferences.soundEnabled);
       } else {
         soundEngine.playComplete(preferences.soundEnabled);
@@ -137,12 +157,13 @@ export function useOutlierGame() {
 
       setScreen('completion');
     },
-    [clearBlitzTimers, progress, preferences.soundEnabled, preferences.hapticsEnabled]
+    [clearBlitzTimers, preferences.soundEnabled, preferences.hapticsEnabled]
   );
 
-  // Blitz countdown tick
+  // Configurable countdown timer (active ONLY for modes with hasCountdown === true, e.g., Blitz)
   useEffect(() => {
-    if (screen !== 'playing' || mode !== 'blitz') {
+    const timing = getTimingConfig(mode);
+    if (screen !== 'playing' || !timing.hasCountdown || !timing.autoFailOnTimeout) {
       clearBlitzTimers();
       return;
     }
@@ -151,8 +172,12 @@ export function useOutlierGame() {
       setBlitzSecondsLeft((prev) => {
         if (prev <= 1) {
           clearBlitzTimers();
-          // Finalize blitz run with all attempts recorded so far
-          finalizeSession('blitz', puzzlesRef.current.slice(0, attemptsRef.current.length), attemptsRef.current);
+          finalizeSession(
+            mode,
+            puzzlesRef.current.slice(0, attemptsRef.current.length),
+            attemptsRef.current,
+            { sessionId: sessionIdRef.current }
+          );
           return 0;
         }
         if (prev <= 6) {
@@ -165,15 +190,18 @@ export function useOutlierGame() {
     return () => clearBlitzTimers();
   }, [screen, mode, clearBlitzTimers, finalizeSession, preferences.soundEnabled]);
 
-  // Check URL for ?challenge=OUT-XXXX friend link on initial load
+  // Support shareable ?challenge=OUT-XXXX URL on boot
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const seed = params.get('challenge');
     if (seed && /^OUT-[A-Z0-9]{4}$/i.test(seed.trim())) {
       const normalized = seed.trim().toUpperCase();
+      const sid = generateSessionId();
       const friendPuzzles = buildFriendChallengePuzzles(normalized);
       setMode('friend');
+      setActiveSessionId(sid);
+      sessionIdRef.current = sid;
       setActiveFriendSeed(normalized);
       setActiveLevelId(undefined);
       setPuzzles(friendPuzzles);
@@ -201,7 +229,12 @@ export function useOutlierGame() {
       soundEngine.playTap(preferences.soundEnabled);
       triggerHaptic('tap', preferences.hapticsEnabled);
 
+      const newSessionId = generateSessionId();
+      const timing = getTimingConfig(nextMode);
+
       setMode(nextMode);
+      setActiveSessionId(newSessionId);
+      sessionIdRef.current = newSessionId;
       setActiveLevelId(opts?.levelId);
       setActiveDailyKey(opts?.dailyKey ?? getDailyKey());
       setActiveFriendSeed(opts?.friendSeed);
@@ -213,7 +246,7 @@ export function useOutlierGame() {
       setSessionScore(0);
       setFeedback(null);
       setLastResult(null);
-      setBlitzSecondsLeft(BLITZ_DURATION_SEC);
+      setBlitzSecondsLeft(timing.durationSec ?? 60);
       puzzleStartRef.current = Date.now();
       setScreen('playing');
     },
@@ -222,9 +255,14 @@ export function useOutlierGame() {
 
   const startLevel = useCallback(
     (levelId: string) => {
-      const levelPuzzles = buildLevelPuzzles(levelId);
-      if (levelPuzzles.length === 0) return;
-      launchSession('journey', levelPuzzles, { levelId });
+      const recentSessionIds = progressRef.current.sessionHistory
+        .slice(0, 3)
+        .map((s) => s.sessionId);
+      const selection = buildLevelPuzzles(levelId, progressRef.current.encounterHistory, {
+        excludeSessionIds: recentSessionIds,
+      });
+      if (selection.puzzles.length === 0) return;
+      launchSession('journey', selection.puzzles, { levelId });
     },
     [launchSession]
   );
@@ -235,7 +273,7 @@ export function useOutlierGame() {
   }, [launchSession]);
 
   const startBlitz = useCallback(() => {
-    launchSession('blitz', buildBlitzQueue());
+    launchSession('blitz', buildBlitzQueue(progressRef.current.encounterHistory));
   }, [launchSession]);
 
   const startFriendChallenge = useCallback(
@@ -265,6 +303,22 @@ export function useOutlierGame() {
         triggerHaptic('incorrect', preferences.hapticsEnabled);
       }
 
+      // Immediately persist player encounter history so refreshes/exits mid-run never lose it
+      const updatedEncounterHistory = recordEncounter(progressRef.current.encounterHistory, {
+        puzzleId: puzzle.id,
+        mode,
+        levelId: activeLevelId,
+        isCorrect,
+        sessionId: sessionIdRef.current,
+      });
+      const updatedProgress: PlayerProgress = {
+        ...progressRef.current,
+        encounterHistory: updatedEncounterHistory,
+      };
+      storageRepository.saveProgress(updatedProgress);
+      progressRef.current = updatedProgress;
+      setProgress(updatedProgress);
+
       const attempt: PuzzleAttempt = {
         puzzleId: puzzle.id,
         family: puzzle.family,
@@ -287,8 +341,8 @@ export function useOutlierGame() {
         streakCount: nextStreak,
       });
 
-      // In Blitz mode, flash proof briefly and auto-advance for snappy arcade flow
-      if (mode === 'blitz') {
+      const timing = getTimingConfig(mode);
+      if (timing.autoAdvanceOnAnswerMs !== null) {
         blitzAdvanceRef.current = window.setTimeout(() => {
           const nextIdx = currentIndex + 1;
           if (nextIdx < puzzles.length) {
@@ -296,9 +350,9 @@ export function useOutlierGame() {
             setFeedback(null);
             puzzleStartRef.current = Date.now();
           } else {
-            finalizeSession('blitz', puzzles, nextAttempts);
+            finalizeSession(mode, puzzles, nextAttempts, { sessionId: sessionIdRef.current });
           }
-        }, 480);
+        }, timing.autoAdvanceOnAnswerMs);
       }
     },
     [
@@ -308,6 +362,7 @@ export function useOutlierGame() {
       currentStreak,
       attempts,
       mode,
+      activeLevelId,
       preferences.soundEnabled,
       preferences.hapticsEnabled,
       finalizeSession,
@@ -327,6 +382,7 @@ export function useOutlierGame() {
     }
 
     finalizeSession(mode, puzzles, attempts, {
+      sessionId: sessionIdRef.current,
       levelId: activeLevelId,
       dailyKey: mode === 'daily' ? activeDailyKey : undefined,
       friendSeed: activeFriendSeed,
@@ -355,8 +411,14 @@ export function useOutlierGame() {
     [clearBlitzTimers, preferences.soundEnabled]
   );
 
+  const openAdmin = useCallback(() => {
+    setSettingsOpen(false);
+    setScreen('admin');
+  }, []);
+
   const resetProgress = useCallback(() => {
     const empty = storageRepository.resetProgress();
+    progressRef.current = empty;
     setProgress(empty);
     setSelectedWorldId('observation');
   }, []);
@@ -375,6 +437,7 @@ export function useOutlierGame() {
     preferences,
     updatePreferences,
     mode,
+    activeSessionId,
     activeLevelId,
     dailyKey: todayKey,
     activeFriendSeed,
@@ -397,6 +460,7 @@ export function useOutlierGame() {
     selectOption,
     advancePuzzle,
     exitToHub,
+    openAdmin,
     resetProgress,
   };
 }
