@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   Check,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PuzzleStage } from '../components/stages/PuzzleStage';
 import { WORLDS } from '../data/worlds';
+import { analyticsEngine } from '../engine/analyticsEngine';
 import { puzzleCatalog, type BulkImportSummary } from '../engine/puzzleCatalog';
 import type { Puzzle, ValidationStatus, WorldId } from '../types/puzzle';
 
@@ -21,6 +23,7 @@ interface AdminScreenProps {
 const PAGE_SIZE = 10;
 
 export function AdminScreen({ onBack }: AdminScreenProps) {
+  const [adminTab, setAdminTab] = useState<'library' | 'analytics'>('library');
   const [refreshTick, setRefreshTick] = useState(0);
   const [search, setSearch] = useState('');
   const [worldFilter, setWorldFilter] = useState<WorldId | ''>('');
@@ -36,6 +39,11 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
   const report = useMemo(() => {
     void refreshTick;
     return puzzleCatalog.getValidationReport();
+  }, [refreshTick]);
+
+  const analytics = useMemo(() => {
+    void refreshTick;
+    return analyticsEngine.getSummary();
   }, [refreshTick]);
 
   const queryRes = useMemo(() => {
@@ -66,7 +74,7 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pt-3 pb-12">
       {/* Header */}
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <button
             id="admin-back-btn"
@@ -84,22 +92,117 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
           </button>
           <div>
             <span className="font-mono-num text-[10px] font-bold tracking-[0.14em] uppercase" style={{ color: 'var(--accent-primary)' }}>
-              Internal Content Admin
+              Internal Operations
             </span>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Puzzle Library</h1>
+            <h1 className="font-display text-2xl font-semibold tracking-tight">
+              {adminTab === 'library' ? 'Puzzle Library' : 'Product Analytics'}
+            </h1>
           </div>
         </div>
 
-        <button
-          id="admin-toggle-import-btn"
-          type="button"
-          onClick={() => setImportOpen((o) => !o)}
-          className="btn-primary-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
-        >
-          <Upload className="h-3.5 w-3.5" />
-          <span>Bulk Import</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-xl p-1" style={{ backgroundColor: 'var(--bg-surface-subtle)' }}>
+            <button
+              id="admin-tab-library"
+              type="button"
+              onClick={() => setAdminTab('library')}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor: adminTab === 'library' ? 'var(--bg-surface)' : 'transparent',
+                color: adminTab === 'library' ? 'var(--ink-primary)' : 'var(--ink-secondary)',
+              }}
+            >
+              <Database className="h-3.5 w-3.5" />
+              <span>Library</span>
+            </button>
+            <button
+              id="admin-tab-analytics"
+              type="button"
+              onClick={() => setAdminTab('analytics')}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor: adminTab === 'analytics' ? 'var(--bg-surface)' : 'transparent',
+                color: adminTab === 'analytics' ? 'var(--ink-primary)' : 'var(--ink-secondary)',
+              }}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>Analytics</span>
+            </button>
+          </div>
+
+          {adminTab === 'library' && (
+            <button
+              id="admin-toggle-import-btn"
+              type="button"
+              onClick={() => setImportOpen((o) => !o)}
+              className="btn-primary-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Import</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {adminTab === 'analytics' ? (
+        <section className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="outlier-card rounded-2xl p-3.5">
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>Sessions</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold">{analytics.sessionsStarted}</div>
+              <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>{analytics.uniqueActiveDays} active UTC day(s)</div>
+            </div>
+            <div className="outlier-card rounded-2xl p-3.5">
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>Puzzles Solved</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold">{analytics.puzzlesCompleted}</div>
+              <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                Accuracy: {analytics.avgAccuracyPct !== null ? `${analytics.avgAccuracyPct}%` : '—'}
+              </div>
+            </div>
+            <div className="outlier-card rounded-2xl p-3.5">
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>Replays / Abandons</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold">
+                {analytics.replaysStarted} / {analytics.puzzlesAbandoned}
+              </div>
+              <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>Observed local events</div>
+            </div>
+            <div className="outlier-card rounded-2xl p-3.5">
+              <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>Shares / Referrals</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold">
+                {analytics.sharesClicked} / {analytics.referralsReceived}
+              </div>
+              <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>Source: {analyticsEngine.getAcquisitionSource()}</div>
+            </div>
+          </div>
+
+          <div className="outlier-card rounded-2xl p-4">
+            <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
+              Recent Observed Events ({analytics.totalEvents} total · Zero Fabricated Data)
+            </h2>
+            {analytics.recentEvents.length === 0 ? (
+              <p className="mt-2 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                No events recorded yet. Play puzzles to populate live telemetry.
+              </p>
+            ) : (
+              <div className="mt-2.5 space-y-1.5">
+                {analytics.recentEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="font-mono-num flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px]"
+                    style={{ backgroundColor: 'var(--bg-canvas)' }}
+                  >
+                    <span className="font-bold">{ev.name}</span>
+                    <span style={{ color: 'var(--ink-muted)' }}>
+                      {ev.device} · {ev.timestamp.slice(11, 19)}Z
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      ) : (
+        <>
 
       {/* Library Health Metrics */}
       <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -422,6 +525,8 @@ export function AdminScreen({ onBack }: AdminScreenProps) {
             />
           </div>
         </div>
+      )}
+        </>
       )}
     </main>
   );

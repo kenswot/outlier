@@ -1,16 +1,19 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Flame, SlidersHorizontal, Timer } from 'lucide-react';
+import { ArrowLeft, Check, Flame, Share2, SlidersHorizontal, Timer } from 'lucide-react';
 import { DiscoverySheet } from '../components/DiscoverySheet';
 import { PuzzleStage } from '../components/stages/PuzzleStage';
 import { getLevelById } from '../data/worlds';
+import { DIFFICULTY_STAGES, computePuzzleStage } from '../engine/adaptiveDifficulty';
+import { analyticsEngine } from '../engine/analyticsEngine';
 import type { ActiveFeedback } from '../hooks/useOutlierGame';
-import type { Difficulty, GameMode, Puzzle, PuzzleAttempt, PuzzleFamily } from '../types/puzzle';
+import type { GameMode, Puzzle, PuzzleAttempt, PuzzleFamily } from '../types/puzzle';
 
 interface GameplayScreenProps {
   mode: GameMode;
   levelId?: string;
   friendSeed?: string;
+  referralCode?: string;
   puzzles: Puzzle[];
   currentPuzzle: Puzzle;
   currentIndex: number;
@@ -34,16 +37,11 @@ const FAMILY_STYLE: Record<PuzzleFamily, { color: string; bg: string; label: str
   TWIST: { color: 'var(--family-twist)', bg: 'var(--family-twist-soft)', label: 'DECEPTION' },
 };
 
-const DIFFICULTY_META: Record<Difficulty, { label: string; dots: number }> = {
-  easy: { label: 'Warmup', dots: 1 },
-  medium: { label: 'Standard', dots: 2 },
-  hard: { label: 'Sharp', dots: 3 },
-};
-
 export function GameplayScreen({
   mode,
   levelId,
   friendSeed,
+  referralCode,
   puzzles,
   currentPuzzle,
   currentIndex,
@@ -58,6 +56,8 @@ export function GameplayScreen({
   onExit,
   onOpenSettings,
 }: GameplayScreenProps) {
+  const [sharedCopied, setSharedCopied] = useState(false);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -86,9 +86,24 @@ export function GameplayScreen({
   }, [feedback, mode, currentPuzzle, onSelectOption, onAdvance]);
 
   const familyStyle = FAMILY_STYLE[currentPuzzle.family];
-  const diffMeta = DIFFICULTY_META[currentPuzzle.difficulty];
+  const stageNum = computePuzzleStage(currentPuzzle);
+  const stageMeta = DIFFICULTY_STAGES[stageNum];
   const levelDef = levelId ? getLevelById(levelId) : undefined;
   const isBlitz = mode === 'blitz';
+
+  const handleSharePuzzle = async () => {
+    const base = typeof window !== 'undefined' ? window.location.origin : '';
+    const refParam = referralCode ? `&ref=${referralCode}` : '';
+    const url = `${base}/?puzzle=${currentPuzzle.id}${refParam}`;
+    analyticsEngine.track('share_clicked', { kind: 'single_puzzle', puzzleId: currentPuzzle.id });
+    try {
+      await navigator.clipboard.writeText(url);
+      setSharedCopied(true);
+      window.setTimeout(() => setSharedCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   const modeCounterLabel = isBlitz
     ? `${attempts.filter((a) => a.isCorrect).length} solved`
@@ -96,9 +111,13 @@ export function GameplayScreen({
       ? `Lv.${levelDef.number} · ${currentIndex + 1}/${puzzles.length}`
       : mode === 'daily'
         ? `Daily · ${currentIndex + 1}/${puzzles.length}`
-        : friendSeed
-          ? `${friendSeed} · ${currentIndex + 1}/${puzzles.length}`
-          : `${currentIndex + 1}/${puzzles.length}`;
+        : mode === 'tournament'
+          ? `League · ${currentIndex + 1}/${puzzles.length}`
+          : mode === 'seasonal'
+            ? `Season · ${currentIndex + 1}/${puzzles.length}`
+            : friendSeed
+              ? `${friendSeed} · ${currentIndex + 1}/${puzzles.length}`
+              : `${currentIndex + 1}/${puzzles.length}`;
 
   return (
     <div className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col justify-between px-5 pt-4 pb-6">
@@ -174,7 +193,7 @@ export function GameplayScreen({
           </div>
         )}
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {currentStreak >= 2 && (
             <span
               className="font-mono-num inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-xs font-semibold"
@@ -203,6 +222,23 @@ export function GameplayScreen({
           >
             {sessionScore}
           </motion.span>
+          {!isBlitz && (
+            <button
+              id="share-single-puzzle-btn"
+              type="button"
+              onClick={handleSharePuzzle}
+              aria-label="Share this puzzle link"
+              title="Copy direct link to this puzzle"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-colors"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                color: sharedCopied ? 'var(--state-correct)' : 'var(--ink-secondary)',
+              }}
+            >
+              {sharedCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+            </button>
+          )}
           <button
             id="gameplay-settings-btn"
             type="button"
@@ -240,23 +276,14 @@ export function GameplayScreen({
                   {familyStyle.label}
                 </span>
                 <span
-                  className="inline-flex items-center gap-1.5 text-xs font-medium"
-                  style={{ color: 'var(--ink-secondary)' }}
-                  aria-label={`Difficulty: ${diffMeta.label}`}
+                  className="font-mono-num inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    color: 'var(--ink-secondary)',
+                  }}
+                  aria-label={`Difficulty Stage ${stageMeta.stage}: ${stageMeta.label}`}
                 >
-                  <span className="inline-flex gap-0.5" aria-hidden="true">
-                    {[1, 2, 3].map((dot) => (
-                      <span
-                        key={dot}
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{
-                          backgroundColor:
-                            dot <= diffMeta.dots ? 'var(--ink-primary)' : 'var(--border-strong)',
-                        }}
-                      />
-                    ))}
-                  </span>
-                  {diffMeta.label}
+                  {stageMeta.shortLabel} · {stageMeta.label}
                 </span>
               </div>
 

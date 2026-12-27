@@ -58,9 +58,9 @@ export function shuffleWithRng<T>(items: readonly T[], rng: () => number): T[] {
 }
 
 export function getDailyKey(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
@@ -74,8 +74,9 @@ export function getDailyChallengeNumber(dailyKey: string): number {
 export function getRecentDailyKeys(days = 14, baseDate: Date = new Date()): string[] {
   const keys: string[] = [];
   for (let i = days - 1; i >= 0; i -= 1) {
-    const d = new Date(baseDate);
-    d.setDate(d.getDate() - i);
+    const d = new Date(
+      Date.UTC(baseDate.getUTCFullYear(), baseDate.getUTCMonth(), baseDate.getUTCDate() - i)
+    );
     keys.push(getDailyKey(d));
   }
   return keys;
@@ -264,6 +265,31 @@ export function buildBlitzQueue(
     });
 
   return [...unseenOrdered, ...seenLru].map((p) => shufflePuzzleOptions(p, rng));
+}
+
+export function buildWeeklyTournamentPuzzles(
+  weekKey: string,
+  focusWorldId?: string,
+  count = 5,
+  catalog: readonly Puzzle[] = puzzleCatalog.getApprovedPuzzles()
+): Puzzle[] {
+  const rng = createSeededRandom(hashString(`outlier-weekly-${weekKey}-${focusWorldId ?? 'all'}`));
+  const primary = focusWorldId
+    ? catalog.filter((p) => p.worldId === focusWorldId)
+    : catalog;
+  const picked = shuffleWithRng(primary, rng).slice(0, count);
+  return sortByProgressiveDifficulty(picked).map((p) => shufflePuzzleOptions(p, rng));
+}
+
+export function buildSeasonalEventPuzzles(
+  puzzleIds: readonly string[],
+  catalog: readonly Puzzle[] = puzzleCatalog.getApprovedPuzzles(),
+  rng: () => number = Math.random
+): Puzzle[] {
+  return puzzleIds
+    .map((id) => catalog.find((p) => p.id === id))
+    .filter((p): p is Puzzle => Boolean(p))
+    .map((p) => shufflePuzzleOptions(p, rng));
 }
 
 export function formatDuration(ms: number): string {

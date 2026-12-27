@@ -10,7 +10,14 @@ export type PuzzleFamily = 'SEE' | 'THINK' | 'LOGIC' | 'CRACK' | 'TWIST';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
-export type GameMode = 'journey' | 'daily' | 'blitz' | 'friend';
+export type GameMode =
+  | 'journey'
+  | 'daily'
+  | 'blitz'
+  | 'friend'
+  | 'tournament'
+  | 'seasonal'
+  | 'shared-puzzle';
 
 export type NavTab = 'journey' | 'daily' | 'blitz' | 'mastery';
 
@@ -246,6 +253,9 @@ export interface SessionResult {
   levelUnlockedId?: string;
   chapterClearedTitle?: string;
   worldClearedName?: string;
+  leaguePointsEarned: number;
+  tournamentId?: string;
+  seasonalEventId?: string;
   newlyUnlockedAchievements: AchievementId[];
   completedAt: string;
 }
@@ -264,6 +274,11 @@ export interface PlayerProgress {
   bestSessionScore: number;
   currentDailyStreak: number;
   longestDailyStreak: number;
+  weeklyLeagueKey: string;
+  weeklyLeaguePoints: number;
+  completedWeeklyKeys: string[];
+  completedSeasonalIds: string[];
+  playerReferralCode: string;
   dailyRecords: Record<string, DailyRecord>;
   levelRecords: Record<string, LevelRecord>;
   encounterHistory: Record<string, PuzzleEncounterRecord>;

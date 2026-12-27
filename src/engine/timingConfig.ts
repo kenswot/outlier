@@ -52,6 +52,36 @@ export const MODE_TIMING_CONFIG: Record<GameMode, ModeTimingConfig> = {
     progressiveDifficulty: true,
     autoAdvanceOnAnswerMs: null,
   },
+  tournament: {
+    mode: 'tournament',
+    hasCountdown: false,
+    durationSec: null,
+    autoFailOnTimeout: false,
+    trackElapsedMs: true,
+    speedBonusEnabled: true,
+    progressiveDifficulty: true,
+    autoAdvanceOnAnswerMs: null,
+  },
+  seasonal: {
+    mode: 'seasonal',
+    hasCountdown: false,
+    durationSec: null,
+    autoFailOnTimeout: false,
+    trackElapsedMs: true,
+    speedBonusEnabled: true,
+    progressiveDifficulty: false,
+    autoAdvanceOnAnswerMs: null,
+  },
+  'shared-puzzle': {
+    mode: 'shared-puzzle',
+    hasCountdown: false,
+    durationSec: null,
+    autoFailOnTimeout: false,
+    trackElapsedMs: true,
+    speedBonusEnabled: true,
+    progressiveDifficulty: false,
+    autoAdvanceOnAnswerMs: null,
+  },
 };
 
 export const ESTIMATED_SOLVE_SEC: Record<Difficulty, number> = {

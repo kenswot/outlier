@@ -12,12 +12,22 @@ import type {
   WorldId,
 } from '../types/puzzle';
 import { recordEncounter } from './antiRepetition';
+import { calculateLeagueQualityPoints, getUtcWeekKey } from './leagueEngine';
 
 const PUZZLE_XP: Record<Difficulty, number> = {
   easy: 20,
   medium: 30,
   hard: 45,
 };
+
+function generateReferralCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 4; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `REF-${out}`;
+}
 
 export function createEmptyProgress(): PlayerProgress {
   return {
@@ -29,6 +39,11 @@ export function createEmptyProgress(): PlayerProgress {
     bestSessionScore: 0,
     currentDailyStreak: 0,
     longestDailyStreak: 0,
+    weeklyLeagueKey: getUtcWeekKey(),
+    weeklyLeaguePoints: 0,
+    completedWeeklyKeys: [],
+    completedSeasonalIds: [],
+    playerReferralCode: generateReferralCode(),
     dailyRecords: {},
     levelRecords: {},
     encounterHistory: {},
@@ -163,9 +178,25 @@ export function applySessionOutcome(
     levelId?: string;
     dailyKey?: string;
     friendSeed?: string;
+    tournamentId?: string;
+    seasonalEventId?: string;
+    tournamentBonusPoints?: number;
+    seasonalBonusXp?: number;
   }
 ): { nextProgress: PlayerProgress; result: SessionResult } {
-  const { sessionId, mode, puzzles, attempts, levelId, dailyKey, friendSeed } = params;
+  const {
+    sessionId,
+    mode,
+    puzzles,
+    attempts,
+    levelId,
+    dailyKey,
+    friendSeed,
+    tournamentId,
+    seasonalEventId,
+    tournamentBonusPoints = 0,
+    seasonalBonusXp = 0,
+  } = params;
   const totalCount = attempts.length;
   const correctCount = attempts.filter((a) => a.isCorrect).length;
   const totalScore = attempts.reduce((sum, a) => sum + a.pointsEarned, 0);
@@ -208,6 +239,9 @@ export function applySessionOutcome(
         xpEarned: 0,
         previousXp: current.xp,
         newXp: current.xp,
+        leaguePointsEarned: 0,
+        tournamentId,
+        seasonalEventId,
         newlyUnlockedAchievements: [],
         completedAt,
       },
@@ -218,6 +252,30 @@ export function applySessionOutcome(
     (sum, a) => sum + (a.isCorrect ? PUZZLE_XP[a.difficulty] : 5),
     0
   );
+
+  // Weekly League Quality Points (accuracy × difficultyStage × consistency)
+  const activeWeekKey = getUtcWeekKey();
+  const baseWeeklyPoints =
+    current.weeklyLeagueKey === activeWeekKey ? (current.weeklyLeaguePoints ?? 0) : 0;
+  let leaguePointsEarned = calculateLeagueQualityPoints(puzzles, attempts);
+  const completedWeeklyKeys = [...(current.completedWeeklyKeys ?? [])];
+  const completedSeasonalIds = [...(current.completedSeasonalIds ?? [])];
+
+  if (mode === 'tournament' && tournamentId && correctCount >= 3) {
+    const wkTag = `${activeWeekKey}:${tournamentId}`;
+    if (!completedWeeklyKeys.includes(wkTag)) {
+      completedWeeklyKeys.push(wkTag);
+      leaguePointsEarned += tournamentBonusPoints;
+      xpEarned += 90;
+    }
+  }
+
+  if (mode === 'seasonal' && seasonalEventId && correctCount >= 2) {
+    if (!completedSeasonalIds.includes(seasonalEventId)) {
+      completedSeasonalIds.push(seasonalEventId);
+      xpEarned += seasonalBonusXp;
+    }
+  }
 
   const solvedSet = new Set(current.solvedPuzzleIds);
   const nextFamilyStats: PlayerProgress['familyStats'] = {
@@ -236,7 +294,6 @@ export function applySessionOutcome(
       nextFamilyStats[attempt.family].correct += 1;
       solvedSet.add(attempt.puzzleId);
     }
-    // Ensure encounter is recorded (idempotent if already recorded live during play)
     const existingEnc = nextEncounterHistory[attempt.puzzleId];
     if (!existingEnc || existingEnc.lastSessionId !== sessionId) {
       nextEncounterHistory = recordEncounter(nextEncounterHistory, {
@@ -361,6 +418,10 @@ export function applySessionOutcome(
     bestSessionScore: Math.max(current.bestSessionScore, totalScore),
     currentDailyStreak,
     longestDailyStreak,
+    weeklyLeagueKey: activeWeekKey,
+    weeklyLeaguePoints: baseWeeklyPoints + leaguePointsEarned,
+    completedWeeklyKeys,
+    completedSeasonalIds,
     dailyRecords: nextDailyRecords,
     levelRecords: nextLevelRecords,
     encounterHistory: nextEncounterHistory,
@@ -413,6 +474,9 @@ export function applySessionOutcome(
     levelUnlockedId,
     chapterClearedTitle,
     worldClearedName,
+    leaguePointsEarned,
+    tournamentId,
+    seasonalEventId,
     newlyUnlockedAchievements,
     completedAt,
   };

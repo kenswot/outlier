@@ -237,9 +237,16 @@ export function CompletionScreen({
                 </span>
               )}
             </span>
-            <span className="font-mono-num font-bold" style={{ color: 'var(--state-correct)' }}>
-              +{result.xpEarned} XP
-            </span>
+            <div className="flex items-center gap-2">
+              {result.leaguePointsEarned > 0 && (
+                <span className="font-mono-num font-bold" style={{ color: 'var(--star-gold)' }}>
+                  +{result.leaguePointsEarned} League
+                </span>
+              )}
+              <span className="font-mono-num font-bold" style={{ color: 'var(--state-correct)' }}>
+                +{result.xpEarned} XP
+              </span>
+            </div>
           </div>
           <div
             className="mt-2 h-2 w-full overflow-hidden rounded-full"

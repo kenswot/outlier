@@ -22,13 +22,19 @@ export function App() {
   const handleReplayLast = () => {
     if (!game.lastResult) return;
     if (game.lastResult.mode === 'journey' && game.lastResult.levelId) {
-      game.startLevel(game.lastResult.levelId);
+      game.startLevel(game.lastResult.levelId, true);
     } else if (game.lastResult.mode === 'daily') {
       game.startDaily();
     } else if (game.lastResult.mode === 'blitz') {
       game.startBlitz();
+    } else if (game.lastResult.mode === 'tournament') {
+      game.startWeeklyTournament();
+    } else if (game.lastResult.mode === 'seasonal') {
+      game.startSeasonalEvent();
     } else if (game.lastResult.mode === 'friend' && game.lastResult.friendSeed) {
       game.startFriendChallenge(game.lastResult.friendSeed);
+    } else {
+      game.exitToHub('journey');
     }
   };
 
@@ -52,7 +58,7 @@ export function App() {
               preferences={game.preferences}
               selectedWorldId={game.selectedWorldId}
               onSelectWorld={game.setSelectedWorldId}
-              onStartLevel={game.startLevel}
+              onStartLevel={(id) => game.startLevel(id, false)}
             />
           )}
 
@@ -61,6 +67,8 @@ export function App() {
               progress={game.progress}
               dailyKey={game.dailyKey}
               onStartDaily={game.startDaily}
+              onStartWeeklyTournament={game.startWeeklyTournament}
+              onStartSeasonalEvent={game.startSeasonalEvent}
             />
           )}
 
@@ -88,6 +96,7 @@ export function App() {
           mode={game.mode}
           levelId={game.activeLevelId}
           friendSeed={game.activeFriendSeed}
+          referralCode={game.progress.playerReferralCode}
           puzzles={game.puzzles}
           currentPuzzle={game.currentPuzzle}
           currentIndex={game.currentIndex}
@@ -109,7 +118,7 @@ export function App() {
           result={game.lastResult}
           progress={game.progress}
           reduceMotion={game.preferences.reduceMotion}
-          onNextLevel={game.startLevel}
+          onNextLevel={(id) => game.startLevel(id, false)}
           onReplay={handleReplayLast}
           onBackToMap={() => game.exitToHub('journey')}
         />

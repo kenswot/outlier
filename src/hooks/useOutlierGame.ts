@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getActiveSeasonalEvent } from '../data/seasons';
 import { getLevelById } from '../data/worlds';
+import { analyticsEngine } from '../engine/analyticsEngine';
 import { recordEncounter } from '../engine/antiRepetition';
 import { triggerHaptic } from '../engine/haptics';
+import { getActiveWeeklyTournament, getUtcWeekKey } from '../engine/leagueEngine';
 import {
   applySessionOutcome,
   getNextPlayableLevel,
 } from '../engine/progressionEngine';
+import { puzzleCatalog } from '../engine/puzzleCatalog';
 import {
   buildBlitzQueue,
   buildFriendChallengePuzzles,
   buildLevelPuzzles,
+  buildSeasonalEventPuzzles,
+  buildWeeklyTournamentPuzzles,
   calculatePoints,
   generateSessionId,
   getDailyKey,
@@ -57,6 +63,8 @@ export function useOutlierGame() {
   const [activeLevelId, setActiveLevelId] = useState<string | undefined>(undefined);
   const [activeDailyKey, setActiveDailyKey] = useState<string>(() => getDailyKey());
   const [activeFriendSeed, setActiveFriendSeed] = useState<string | undefined>(undefined);
+  const [activeTournamentId, setActiveTournamentId] = useState<string | undefined>(undefined);
+  const [activeSeasonalId, setActiveSeasonalId] = useState<string | undefined>(undefined);
 
   const [puzzles, setPuzzles] = useState<Puzzle[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -95,7 +103,6 @@ export function useOutlierGame() {
     sessionIdRef.current = activeSessionId;
   }, [activeSessionId]);
 
-  // Sync theme & reduce-motion to <html>
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', preferences.theme);
@@ -119,10 +126,20 @@ export function useOutlierGame() {
       finalMode: GameMode,
       finalPuzzles: Puzzle[],
       finalAttempts: PuzzleAttempt[],
-      opts?: { sessionId?: string; levelId?: string; dailyKey?: string; friendSeed?: string }
+      opts?: {
+        sessionId?: string;
+        levelId?: string;
+        dailyKey?: string;
+        friendSeed?: string;
+        tournamentId?: string;
+        seasonalEventId?: string;
+      }
     ) => {
       clearBlitzTimers();
       const sid = opts?.sessionId ?? sessionIdRef.current;
+      const tournament = getActiveWeeklyTournament();
+      const seasonal = getActiveSeasonalEvent();
+
       const { nextProgress, result } = applySessionOutcome(progressRef.current, {
         sessionId: sid,
         mode: finalMode,
@@ -131,6 +148,10 @@ export function useOutlierGame() {
         levelId: opts?.levelId,
         dailyKey: opts?.dailyKey,
         friendSeed: opts?.friendSeed,
+        tournamentId: opts?.tournamentId,
+        seasonalEventId: opts?.seasonalEventId,
+        tournamentBonusPoints: finalMode === 'tournament' ? tournament.bonusLeaguePoints : 0,
+        seasonalBonusXp: finalMode === 'seasonal' ? seasonal.bonusXp : 0,
       });
 
       storageRepository.saveProgress(nextProgress);
@@ -138,6 +159,39 @@ export function useOutlierGame() {
       setProgress(nextProgress);
       setLastResult(result);
       setFeedback(null);
+
+      // Emit real product analytics
+      if (result.leaguePointsEarned > 0) {
+        analyticsEngine.track('league_points_earned', {
+          mode: finalMode,
+          points: result.leaguePointsEarned,
+          weeklyTotal: nextProgress.weeklyLeaguePoints,
+        });
+      }
+      if (finalMode === 'journey' && opts?.levelId) {
+        analyticsEngine.track('level_completed', {
+          levelId: opts.levelId,
+          stars: result.starsEarned,
+          accuracy: result.accuracy,
+          score: result.totalScore,
+        });
+      } else if (finalMode === 'daily') {
+        analyticsEngine.track('daily_completed', {
+          dailyKey: opts?.dailyKey,
+          accuracy: result.accuracy,
+          streak: nextProgress.currentDailyStreak,
+        });
+      } else if (finalMode === 'tournament') {
+        analyticsEngine.track('weekly_tournament_completed', {
+          tournamentId: opts?.tournamentId,
+          accuracy: result.accuracy,
+        });
+      } else if (finalMode === 'seasonal') {
+        analyticsEngine.track('seasonal_event_completed', {
+          seasonalEventId: opts?.seasonalEventId,
+          accuracy: result.accuracy,
+        });
+      }
 
       if (
         result.worldClearedName ||
@@ -160,7 +214,7 @@ export function useOutlierGame() {
     [clearBlitzTimers, preferences.soundEnabled, preferences.hapticsEnabled]
   );
 
-  // Configurable countdown timer (active ONLY for modes with hasCountdown === true, e.g., Blitz)
+  // Configurable countdown timer (Blitz only)
   useEffect(() => {
     const timing = getTimingConfig(mode);
     if (screen !== 'playing' || !timing.hasCountdown || !timing.autoFailOnTimeout) {
@@ -190,13 +244,38 @@ export function useOutlierGame() {
     return () => clearBlitzTimers();
   }, [screen, mode, clearBlitzTimers, finalizeSession, preferences.soundEnabled]);
 
-  // Support shareable ?challenge=OUT-XXXX URL on boot
+  // Boot analytics + referral attribution + deep links (?puzzle=<id> or ?challenge=OUT-XXXX)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    analyticsEngine.captureReferralFromUrl();
+    analyticsEngine.trackBoot();
+
     const params = new URLSearchParams(window.location.search);
-    const seed = params.get('challenge');
-    if (seed && /^OUT-[A-Z0-9]{4}$/i.test(seed.trim())) {
-      const normalized = seed.trim().toUpperCase();
+    const puzzleId = params.get('puzzle')?.trim();
+    const seed = params.get('challenge')?.trim();
+
+    if (puzzleId) {
+      const target = puzzleCatalog.getById(puzzleId);
+      if (target) {
+        const sid = generateSessionId();
+        setMode('shared-puzzle');
+        setActiveSessionId(sid);
+        sessionIdRef.current = sid;
+        setPuzzles([target]);
+        setCurrentIndex(0);
+        setAttempts([]);
+        setCurrentStreak(0);
+        setSessionScore(0);
+        setFeedback(null);
+        puzzleStartRef.current = Date.now();
+        analyticsEngine.track('puzzle_started', { mode: 'shared-puzzle', puzzleId: target.id });
+        setScreen('playing');
+        return;
+      }
+    }
+
+    if (seed && /^OUT-[A-Z0-9]{4}$/i.test(seed)) {
+      const normalized = seed.toUpperCase();
       const sid = generateSessionId();
       const friendPuzzles = buildFriendChallengePuzzles(normalized);
       setMode('friend');
@@ -211,6 +290,7 @@ export function useOutlierGame() {
       setSessionScore(0);
       setFeedback(null);
       puzzleStartRef.current = Date.now();
+      analyticsEngine.track('puzzle_started', { mode: 'friend', puzzleId: friendPuzzles[0]?.id });
       setScreen('playing');
     }
   }, []);
@@ -223,7 +303,14 @@ export function useOutlierGame() {
     (
       nextMode: GameMode,
       sessionPuzzles: Puzzle[],
-      opts?: { levelId?: string; dailyKey?: string; friendSeed?: string }
+      opts?: {
+        levelId?: string;
+        dailyKey?: string;
+        friendSeed?: string;
+        tournamentId?: string;
+        seasonalEventId?: string;
+        isReplay?: boolean;
+      }
     ) => {
       clearBlitzTimers();
       soundEngine.playTap(preferences.soundEnabled);
@@ -232,12 +319,24 @@ export function useOutlierGame() {
       const newSessionId = generateSessionId();
       const timing = getTimingConfig(nextMode);
 
+      if (opts?.isReplay) {
+        analyticsEngine.track('replay_started', { mode: nextMode, levelId: opts.levelId });
+      }
+      if (sessionPuzzles[0]) {
+        analyticsEngine.track('puzzle_started', {
+          mode: nextMode,
+          puzzleId: sessionPuzzles[0].id,
+        });
+      }
+
       setMode(nextMode);
       setActiveSessionId(newSessionId);
       sessionIdRef.current = newSessionId;
       setActiveLevelId(opts?.levelId);
       setActiveDailyKey(opts?.dailyKey ?? getDailyKey());
       setActiveFriendSeed(opts?.friendSeed);
+      setActiveTournamentId(opts?.tournamentId);
+      setActiveSeasonalId(opts?.seasonalEventId);
       setPuzzles(sessionPuzzles);
       setCurrentIndex(0);
       setAttempts([]);
@@ -254,7 +353,7 @@ export function useOutlierGame() {
   );
 
   const startLevel = useCallback(
-    (levelId: string) => {
+    (levelId: string, isReplay = false) => {
       const recentSessionIds = progressRef.current.sessionHistory
         .slice(0, 3)
         .map((s) => s.sessionId);
@@ -262,7 +361,7 @@ export function useOutlierGame() {
         excludeSessionIds: recentSessionIds,
       });
       if (selection.puzzles.length === 0) return;
-      launchSession('journey', selection.puzzles, { levelId });
+      launchSession('journey', selection.puzzles, { levelId, isReplay });
     },
     [launchSession]
   );
@@ -284,6 +383,19 @@ export function useOutlierGame() {
     [launchSession]
   );
 
+  const startWeeklyTournament = useCallback(() => {
+    const weekKey = getUtcWeekKey();
+    const tournament = getActiveWeeklyTournament(weekKey);
+    const set = buildWeeklyTournamentPuzzles(weekKey, tournament.focusWorldId, tournament.puzzleCount);
+    launchSession('tournament', set, { tournamentId: tournament.id });
+  }, [launchSession]);
+
+  const startSeasonalEvent = useCallback(() => {
+    const event = getActiveSeasonalEvent();
+    const set = buildSeasonalEventPuzzles(event.puzzleIds);
+    launchSession('seasonal', set, { seasonalEventId: event.id });
+  }, [launchSession]);
+
   const selectOption = useCallback(
     (optionId: string) => {
       if (feedback) return;
@@ -303,7 +415,14 @@ export function useOutlierGame() {
         triggerHaptic('incorrect', preferences.hapticsEnabled);
       }
 
-      // Immediately persist player encounter history so refreshes/exits mid-run never lose it
+      analyticsEngine.track('puzzle_completed', {
+        mode,
+        puzzleId: puzzle.id,
+        difficulty: puzzle.difficulty,
+        isCorrect,
+        elapsedMs,
+      });
+
       const updatedEncounterHistory = recordEncounter(progressRef.current.encounterHistory, {
         puzzleId: puzzle.id,
         mode,
@@ -378,6 +497,10 @@ export function useOutlierGame() {
       setCurrentIndex(nextIndex);
       setFeedback(null);
       puzzleStartRef.current = Date.now();
+      analyticsEngine.track('puzzle_started', {
+        mode,
+        puzzleId: puzzles[nextIndex].id,
+      });
       return;
     }
 
@@ -386,6 +509,8 @@ export function useOutlierGame() {
       levelId: activeLevelId,
       dailyKey: mode === 'daily' ? activeDailyKey : undefined,
       friendSeed: activeFriendSeed,
+      tournamentId: activeTournamentId,
+      seasonalEventId: activeSeasonalId,
     });
   }, [
     feedback,
@@ -396,19 +521,27 @@ export function useOutlierGame() {
     activeLevelId,
     activeDailyKey,
     activeFriendSeed,
+    activeTournamentId,
+    activeSeasonalId,
     preferences.soundEnabled,
     finalizeSession,
   ]);
 
   const exitToHub = useCallback(
     (tab?: NavTab) => {
+      if (screen === 'playing' && !feedback && puzzles[currentIndex]) {
+        analyticsEngine.track('puzzle_abandoned', {
+          mode,
+          puzzleId: puzzles[currentIndex].id,
+        });
+      }
       clearBlitzTimers();
       soundEngine.playTap(preferences.soundEnabled);
       setFeedback(null);
       if (tab) setActiveTab(tab);
       setScreen('hub');
     },
-    [clearBlitzTimers, preferences.soundEnabled]
+    [clearBlitzTimers, preferences.soundEnabled, screen, feedback, puzzles, currentIndex, mode]
   );
 
   const openAdmin = useCallback(() => {
@@ -457,6 +590,8 @@ export function useOutlierGame() {
     startDaily,
     startBlitz,
     startFriendChallenge,
+    startWeeklyTournament,
+    startSeasonalEvent,
     selectOption,
     advancePuzzle,
     exitToHub,
