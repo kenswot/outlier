@@ -1,5 +1,6 @@
-import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,6 +8,643 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+
+// Load Firebase config & puzzle metadata
+const firebaseConfigPath = path.join(__dirname, 'firebase-applet-config.json');
+const firebaseConfig = fs.existsSync(firebaseConfigPath)
+  ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'))
+  : {};
+const catalogMetaPath = path.join(__dirname, 'server', 'catalog-meta.json');
+const CATALOG = fs.existsSync(catalogMetaPath)
+  ? JSON.parse(fs.readFileSync(catalogMetaPath, 'utf8'))
+  : [];
+
+// Initialize Firebase Admin SDK (Cloud Run ADC + Firestore Enterprise outlier-db)
+let adminAuth = null;
+let firestoreDb = null;
+let backendMode = 'memory';
+
+async function initFirebaseAdmin() {
+  try {
+    const { initializeApp, getApps } = await import('firebase-admin/app');
+    const { getAuth } = await import('firebase-admin/auth');
+    const { getFirestore } = await import('firebase-admin/firestore');
+
+    const app =
+      getApps().length > 0
+        ? getApps()[0]
+        : initializeApp({ projectId: firebaseConfig.projectId });
+    adminAuth = getAuth(app);
+
+    // Use Firestore Enterprise when running on Cloud Run or when GCP credentials are present
+    if (process.env.K_SERVICE || process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+      firestoreDb = getFirestore(app, firebaseConfig.firestoreDatabaseId || 'outlier-db');
+      backendMode = 'firestore';
+    }
+  } catch (err) {
+    console.warn('Firebase Admin running in local memory fallback mode:', err?.message || err);
+  }
+}
+
+await initFirebaseAdmin();
+
+// In-memory transactional fallback for local dev without GCP ADC
+const mem = {
+  players: new Map(),
+  assignments: new Map(),
+  exposures: new Map(),
+  completions: [],
+  lock: Promise.resolve(),
+};
+
+function runMemTx(fn) {
+  let release;
+  const prev = mem.lock;
+  mem.lock = new Promise((r) => {
+    release = r;
+  });
+  return prev.then(async () => {
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  });
+}
+
+function getLevelBand(levelNumber) {
+  if (levelNumber <= 4) return { minStage: 1, maxStage: 2, base: 1.4 };
+  if (levelNumber <= 8) return { minStage: 2, maxStage: 3, base: 2.4 };
+  if (levelNumber <= 12) return { minStage: 2, maxStage: 4, base: 3.1 };
+  if (levelNumber <= 16) return { minStage: 3, maxStage: 4, base: 3.6 };
+  if (levelNumber <= 20) return { minStage: 4, maxStage: 5, base: 4.5 };
+  if (levelNumber <= 35) return { minStage: 4, maxStage: 6, base: 5.2 };
+  if (levelNumber <= 50) return { minStage: 4, maxStage: 5, base: 4.8 };
+  if (levelNumber <= 75) return { minStage: 5, maxStage: 5, base: 5.0 };
+  return { minStage: 5, maxStage: 6, base: 5.6 };
+}
+
+function secureShuffle(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+function selectPersonalizedPuzzles({ worldId, levelNumber, count, exposedMap, categoryStats, recentIds }) {
+  const band = getLevelBand(levelNumber || 1);
+  const approved = CATALOG.filter((p) => (p.validationStatus || 'approved') === 'approved');
+
+  // Compute adaptive target strictly within [minStage, maxStage]
+  const totalPlayed = Object.values(categoryStats || {}).reduce((s, c) => s + (c.played || 0), 0);
+  const totalCorrect = Object.values(categoryStats || {}).reduce((s, c) => s + (c.correct || 0), 0);
+  const acc = totalPlayed >= 3 ? totalCorrect / totalPlayed : null;
+  let offset = 0;
+  if (acc !== null) {
+    if (acc >= 0.85) offset = 0.65;
+    else if (acc < 0.55) offset = -0.65;
+  }
+  const targetStage = Math.max(band.minStage, Math.min(band.maxStage, band.base + offset));
+  const weakCats = Object.entries(categoryStats || {})
+    .filter(([, s]) => s.played >= 2 && s.correct / s.played < 0.6)
+    .map(([k]) => k);
+
+  const selected = [];
+  const pickedIds = new Set();
+  const usedTypes = new Set();
+  let recycledCount = 0;
+  let exhaustionTier = 'level-band-unseen';
+
+  const isUnseen = (p) => !exposedMap.has(p.id) && !pickedIds.has(p.id);
+
+  const rank = (pool) =>
+    secureShuffle(pool).sort((a, b) => {
+      const dA = Math.abs(a.stage - targetStage) + (weakCats.includes(a.family) ? -0.35 : 0) + crypto.randomInt(45) / 100;
+      const dB = Math.abs(b.stage - targetStage) + (weakCats.includes(b.family) ? -0.35 : 0) + crypto.randomInt(45) / 100;
+      return dA - dB;
+    });
+
+  const take = (pool, tier, limit, recycled = false) => {
+    let n = 0;
+    for (const p of pool) {
+      if (selected.length >= count || n >= limit) break;
+      if (pickedIds.has(p.id) || usedTypes.has(p.type)) continue;
+      selected.push(p);
+      pickedIds.add(p.id);
+      usedTypes.add(p.type);
+      exhaustionTier = tier;
+      if (recycled) recycledCount += 1;
+      n += 1;
+    }
+    for (const p of pool) {
+      if (selected.length >= count || n >= limit) break;
+      if (pickedIds.has(p.id)) continue;
+      selected.push(p);
+      pickedIds.add(p.id);
+      usedTypes.add(p.type);
+      exhaustionTier = tier;
+      if (recycled) recycledCount += 1;
+      n += 1;
+    }
+  };
+
+  const primaryQuota = worldId === 'mastery' ? count : Math.max(1, count - 1);
+  take(
+    rank(
+      approved.filter(
+        (p) =>
+          isUnseen(p) &&
+          (worldId === 'mastery' || p.worldId === worldId) &&
+          p.stage >= band.minStage &&
+          p.stage <= band.maxStage
+      )
+    ),
+    'level-band-unseen',
+    primaryQuota
+  );
+
+  if (selected.length < count) {
+    take(
+      rank(
+        approved.filter(
+          (p) => isUnseen(p) && p.worldId !== worldId && p.stage >= band.minStage && p.stage <= band.maxStage
+        )
+      ),
+      'level-band-unseen',
+      count - selected.length
+    );
+  }
+
+  if (selected.length < count) {
+    take(
+      rank(approved.filter((p) => isUnseen(p) && (worldId === 'mastery' || p.worldId === worldId))),
+      'world-unseen',
+      count - selected.length
+    );
+  }
+
+  if (selected.length < count) {
+    take(rank(approved.filter(isUnseen)), 'cross-world-unseen', count - selected.length);
+  }
+
+  if (selected.length < count) {
+    const lru = approved
+      .filter((p) => !pickedIds.has(p.id))
+      .sort((a, b) => {
+        const aRec = recentIds.has(a.id) ? 1 : 0;
+        const bRec = recentIds.has(b.id) ? 1 : 0;
+        if (aRec !== bRec) return aRec - bRec;
+        const tA = exposedMap.get(a.id)?.lastServedAt || '';
+        const tB = exposedMap.get(b.id)?.lastServedAt || '';
+        return tA.localeCompare(tB);
+      });
+    take(lru, 'recycled-lru', count - selected.length, true);
+  }
+
+  const finalSet = secureShuffle(selected);
+  return {
+    puzzleIds: finalSet.map((p) => p.id),
+    difficultyStages: finalSet.map((p) => p.stage),
+    recycledCount,
+    exhaustionTier,
+  };
+}
+
+async function resolveCaller(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ') && adminAuth) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
+      return { playerId: decoded.uid, isGuest: false };
+    } catch {
+      return null;
+    }
+  }
+  const guestId = String(req.headers['x-guest-id'] || '').trim();
+  if (/^guest_[a-zA-Z0-9_-]{8,64}$/.test(guestId)) {
+    return { playerId: guestId, isGuest: true };
+  }
+  return null;
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 262144) reject(new Error('Body too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(data));
+}
+
+async function handleCreateAssignment(caller, body) {
+  const {
+    idempotencyKey,
+    action = 'start',
+    mode = 'journey',
+    worldId = 'observation',
+    levelId,
+    levelNumber = 1,
+    dailyKey,
+    count = 3,
+    dailyPuzzleIds,
+  } = body;
+
+  if (!idempotencyKey || typeof idempotencyKey !== 'string') {
+    return { status: 400, data: { error: 'idempotencyKey is required' } };
+  }
+
+  const scope = mode === 'daily' ? 'daily' : 'campaign';
+  const now = new Date().toISOString();
+
+  if (firestoreDb) {
+    const assignment = await firestoreDb.runTransaction(async (tx) => {
+      const idempRef = firestoreDb.collection('assignments').doc(`${caller.playerId}_${idempotencyKey}`);
+      const idempSnap = await tx.get(idempRef);
+      if (idempSnap.exists) return idempSnap.data();
+
+      const playerRef = firestoreDb.collection('players').doc(caller.playerId);
+      const playerSnap = await tx.get(playerRef);
+      const player = playerSnap.exists
+        ? playerSnap.data()
+        : {
+            playerId: caller.playerId,
+            isGuest: caller.isGuest,
+            xp: 0,
+            skillIndex: 1.5,
+            categoryStats: {},
+            createdAt: now,
+            updatedAt: now,
+          };
+
+      let docToAbandon = null;
+      if (mode === 'journey' && levelId) {
+        const activeQ = firestoreDb
+          .collection('assignments')
+          .where('playerId', '==', caller.playerId)
+          .where('levelId', '==', levelId)
+          .where('status', '==', 'active')
+          .limit(1);
+        const activeSnap = await tx.get(activeQ);
+        if (!activeSnap.empty) {
+          const existingDoc = activeSnap.docs[0];
+          if (action === 'resume' || action === 'start') {
+            return existingDoc.data();
+          }
+          if (action === 'replay') {
+            docToAbandon = existingDoc.ref;
+          }
+        }
+      }
+
+      const expQ = firestoreDb
+        .collection('question_exposures')
+        .where('playerId', '==', caller.playerId)
+        .where('scope', '==', 'campaign');
+      const expSnap = await tx.get(expQ);
+      const exposedMap = new Map();
+      expSnap.forEach((doc) => {
+        const d = doc.data();
+        exposedMap.set(d.puzzleId, d);
+      });
+
+      let result;
+      if (mode === 'daily' && Array.isArray(dailyPuzzleIds) && dailyPuzzleIds.length > 0) {
+        result = {
+          puzzleIds: dailyPuzzleIds,
+          difficultyStages: dailyPuzzleIds.map((id) => CATALOG.find((c) => c.id === id)?.stage || 2),
+          recycledCount: 0,
+          exhaustionTier: 'daily-shared',
+        };
+      } else {
+        result = selectPersonalizedPuzzles({
+          worldId,
+          levelNumber,
+          count,
+          exposedMap,
+          categoryStats: player.categoryStats || {},
+          recentIds: new Set(),
+        });
+      }
+
+      const record = {
+        assignmentId: `${caller.playerId}_${idempotencyKey}`,
+        playerId: caller.playerId,
+        idempotencyKey,
+        mode,
+        worldId,
+        levelId: levelId || null,
+        levelNumber,
+        dailyKey: dailyKey || null,
+        status: 'active',
+        puzzleIds: result.puzzleIds,
+        difficultyStages: result.difficultyStages,
+        currentIndex: 0,
+        attempts: [],
+        sessionScore: 0,
+        recycledCount: result.recycledCount,
+        exhaustionTier: result.exhaustionTier,
+        createdAt: now,
+      };
+
+      // Write phase (strictly after all Firestore tx.get reads)
+      if (docToAbandon) tx.update(docToAbandon, { status: 'abandoned' });
+      if (!playerSnap.exists) tx.set(playerRef, player);
+      tx.set(idempRef, record);
+
+      for (let i = 0; i < result.puzzleIds.length; i += 1) {
+        const pid = result.puzzleIds[i];
+        const prev = exposedMap.get(pid);
+        const expRef = firestoreDb
+          .collection('question_exposures')
+          .doc(`${caller.playerId}_${scope}_${pid}`);
+        const pMeta = CATALOG.find((c) => c.id === pid);
+        tx.set(expRef, {
+          playerId: caller.playerId,
+          puzzleId: pid,
+          scope,
+          worldId: worldId || pMeta?.worldId || 'observation',
+          levelId: levelId || null,
+          sessionId: record.assignmentId,
+          assignmentId: record.assignmentId,
+          firstServedAt: prev?.firstServedAt || now,
+          lastServedAt: now,
+          serveCount: (prev?.serveCount || 0) + 1,
+          difficultyStage: result.difficultyStages[i] || 2,
+          category: pMeta?.family || 'SEE',
+        });
+      }
+
+      return record;
+    });
+
+    return { status: 200, data: assignment };
+  }
+
+  // Local transactional memory fallback
+  const assignment = await runMemTx(async () => {
+    const key = `${caller.playerId}_${idempotencyKey}`;
+    if (mem.assignments.has(key)) return mem.assignments.get(key);
+
+    let player = mem.players.get(caller.playerId);
+    if (!player) {
+      player = {
+        playerId: caller.playerId,
+        isGuest: caller.isGuest,
+        xp: 0,
+        skillIndex: 1.5,
+        categoryStats: {},
+        createdAt: now,
+        updatedAt: now,
+      };
+      mem.players.set(caller.playerId, player);
+    }
+
+    if (mode === 'journey' && levelId) {
+      for (const a of mem.assignments.values()) {
+        if (a.playerId === caller.playerId && a.levelId === levelId && a.status === 'active') {
+          if (action === 'resume' || action === 'start') return a;
+          if (action === 'replay') a.status = 'abandoned';
+        }
+      }
+    }
+
+    const exposedMap = new Map();
+    for (const e of mem.exposures.values()) {
+      if (e.playerId === caller.playerId && e.scope === 'campaign') {
+        exposedMap.set(e.puzzleId, e);
+      }
+    }
+
+    const result =
+      mode === 'daily' && Array.isArray(dailyPuzzleIds) && dailyPuzzleIds.length > 0
+        ? {
+            puzzleIds: dailyPuzzleIds,
+            difficultyStages: dailyPuzzleIds.map((id) => CATALOG.find((c) => c.id === id)?.stage || 2),
+            recycledCount: 0,
+            exhaustionTier: 'daily-shared',
+          }
+        : selectPersonalizedPuzzles({
+            worldId,
+            levelNumber,
+            count,
+            exposedMap,
+            categoryStats: player.categoryStats,
+            recentIds: new Set(),
+          });
+
+    const record = {
+      assignmentId: key,
+      playerId: caller.playerId,
+      idempotencyKey,
+      mode,
+      worldId,
+      levelId: levelId || null,
+      levelNumber,
+      dailyKey: dailyKey || null,
+      status: 'active',
+      puzzleIds: result.puzzleIds,
+      difficultyStages: result.difficultyStages,
+      currentIndex: 0,
+      attempts: [],
+      sessionScore: 0,
+      recycledCount: result.recycledCount,
+      exhaustionTier: result.exhaustionTier,
+      createdAt: now,
+    };
+    mem.assignments.set(key, record);
+
+    for (let i = 0; i < result.puzzleIds.length; i += 1) {
+      const pid = result.puzzleIds[i];
+      const expKey = `${caller.playerId}_${scope}_${pid}`;
+      const prev = mem.exposures.get(expKey);
+      const pMeta = CATALOG.find((c) => c.id === pid);
+      mem.exposures.set(expKey, {
+        playerId: caller.playerId,
+        puzzleId: pid,
+        scope,
+        worldId: worldId || pMeta?.worldId || 'observation',
+        levelId: levelId || null,
+        sessionId: key,
+        assignmentId: key,
+        firstServedAt: prev?.firstServedAt || now,
+        lastServedAt: now,
+        serveCount: (prev?.serveCount || 0) + 1,
+        difficultyStage: result.difficultyStages[i] || 2,
+        category: pMeta?.family || 'SEE',
+      });
+    }
+    return record;
+  });
+
+  return { status: 200, data: assignment };
+}
+
+async function handleRecordAttempt(caller, assignmentId, body) {
+  const { puzzleId, selectedOptionId, isCorrect, responseTimeMs = 3000, pointsEarned = 0 } = body;
+  const now = new Date().toISOString();
+  const pMeta = CATALOG.find((c) => c.id === puzzleId);
+
+  if (firestoreDb) {
+    const updated = await firestoreDb.runTransaction(async (tx) => {
+      const asgnRef = firestoreDb.collection('assignments').doc(assignmentId);
+      const snap = await tx.get(asgnRef);
+      if (!snap.exists || snap.data().playerId !== caller.playerId) return null;
+      const asgn = snap.data();
+
+      const playerRef = firestoreDb.collection('players').doc(caller.playerId);
+      const pSnap = await tx.get(playerRef);
+
+      const nextAttempts = [
+        ...(asgn.attempts || []),
+        { puzzleId, selectedOptionId, isCorrect: Boolean(isCorrect), responseTimeMs, pointsEarned },
+      ];
+      const nextIndex = Math.min(asgn.puzzleIds.length, (asgn.currentIndex || 0) + 1);
+      const isDone = nextIndex >= asgn.puzzleIds.length;
+
+      const updatedAsgn = {
+        ...asgn,
+        attempts: nextAttempts,
+        currentIndex: nextIndex,
+        sessionScore: (asgn.sessionScore || 0) + pointsEarned,
+        status: isDone ? 'completed' : 'active',
+        completedAt: isDone ? now : null,
+      };
+
+      // Write phase (strictly after all Firestore tx.get reads)
+      tx.set(asgnRef, updatedAsgn);
+
+      const cmpId = `cmp_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      tx.set(firestoreDb.collection('question_completions').doc(cmpId), {
+        completionId: cmpId,
+        playerId: caller.playerId,
+        puzzleId,
+        assignmentId,
+        sessionId: assignmentId,
+        levelId: asgn.levelId || null,
+        worldId: asgn.worldId || null,
+        scope: asgn.mode === 'daily' ? 'daily' : 'campaign',
+        attemptStatus: 'answered',
+        isCorrect: Boolean(isCorrect),
+        selectedOptionId,
+        responseTimeMs,
+        attemptNumber: nextAttempts.filter((a) => a.puzzleId === puzzleId).length,
+        difficultyStage: pMeta?.stage || 2,
+        category: pMeta?.family || 'SEE',
+        completedAt: now,
+      });
+
+      if (pSnap.exists) {
+        const pData = pSnap.data();
+        const cat = pMeta?.family || 'SEE';
+        const prevStat = pData.categoryStats?.[cat] || { played: 0, correct: 0 };
+        tx.update(playerRef, {
+          [`categoryStats.${cat}`]: {
+            played: prevStat.played + 1,
+            correct: prevStat.correct + (isCorrect ? 1 : 0),
+          },
+          updatedAt: now,
+        });
+      }
+
+      return updatedAsgn;
+    });
+    return updated ? { status: 200, data: updated } : { status: 404, data: { error: 'Not found' } };
+  }
+
+  const updated = await runMemTx(async () => {
+    const asgn = mem.assignments.get(assignmentId);
+    if (!asgn || asgn.playerId !== caller.playerId) return null;
+    asgn.attempts.push({ puzzleId, selectedOptionId, isCorrect: Boolean(isCorrect), responseTimeMs, pointsEarned });
+    asgn.currentIndex = Math.min(asgn.puzzleIds.length, asgn.currentIndex + 1);
+    asgn.sessionScore += pointsEarned;
+    if (asgn.currentIndex >= asgn.puzzleIds.length) {
+      asgn.status = 'completed';
+      asgn.completedAt = now;
+    }
+    const player = mem.players.get(caller.playerId);
+    if (player && pMeta) {
+      const prev = player.categoryStats[pMeta.family] || { played: 0, correct: 0 };
+      player.categoryStats[pMeta.family] = {
+        played: prev.played + 1,
+        correct: prev.correct + (isCorrect ? 1 : 0),
+      };
+    }
+    return asgn;
+  });
+
+  return updated ? { status: 200, data: updated } : { status: 404, data: { error: 'Not found' } };
+}
+
+async function handleMigrateGuest(caller, body) {
+  if (caller.isGuest) {
+    return { status: 401, data: { error: 'Authenticated account required for migration' } };
+  }
+  const guestId = String(body.guestId || '').trim();
+  if (!/^guest_[a-zA-Z0-9_-]{8,64}$/.test(guestId)) {
+    return { status: 400, data: { error: 'Invalid guestId' } };
+  }
+
+  const now = new Date().toISOString();
+  if (firestoreDb) {
+    const res = await firestoreDb.runTransaction(async (tx) => {
+      const guestExpSnap = await tx.get(
+        firestoreDb.collection('question_exposures').where('playerId', '==', guestId)
+      );
+      const guestRef = firestoreDb.collection('players').doc(guestId);
+      const guestSnap = await tx.get(guestRef);
+
+      // Write phase (strictly after all Firestore tx.get reads)
+      let migratedExposures = 0;
+      guestExpSnap.forEach((doc) => {
+        const d = doc.data();
+        const targetRef = firestoreDb
+          .collection('question_exposures')
+          .doc(`${caller.playerId}_${d.scope}_${d.puzzleId}`);
+        tx.set(targetRef, { ...d, playerId: caller.playerId }, { merge: true });
+        migratedExposures += 1;
+      });
+
+      if (guestSnap.exists) {
+        tx.update(guestRef, { migratedToUid: caller.playerId, updatedAt: now });
+      }
+      return { migratedExposures };
+    });
+    return { status: 200, data: { ok: true, ...res } };
+  }
+
+  let migratedExposures = 0;
+  for (const e of Array.from(mem.exposures.values())) {
+    if (e.playerId === guestId) {
+      mem.exposures.set(`${caller.playerId}_${e.scope}_${e.puzzleId}`, {
+        ...e,
+        playerId: caller.playerId,
+      });
+      migratedExposures += 1;
+    }
+  }
+  return { status: 200, data: { ok: true, migratedExposures } };
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -19,8 +657,69 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+
+  // API Routes
+  if (urlPath.startsWith('/api/')) {
+    try {
+      if (req.method === 'GET' && urlPath === '/api/health') {
+        return sendJson(res, 200, {
+          ok: true,
+          backend: backendMode,
+          databaseId: firebaseConfig.firestoreDatabaseId || 'outlier-db',
+          catalogSize: CATALOG.length,
+        });
+      }
+
+      if (req.method === 'GET' && urlPath === '/api/firebase-config') {
+        const apiKey = process.env.FIREBASE_API_KEY || firebaseConfig.apiKey || '';
+        const authDomain = process.env.FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain || '';
+        const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || '';
+        const appId = process.env.FIREBASE_APP_ID || firebaseConfig.appId || '';
+        if (!apiKey || !projectId) {
+          return sendJson(res, 200, { configured: false });
+        }
+        return sendJson(res, 200, {
+          configured: true,
+          apiKey,
+          authDomain,
+          projectId,
+          appId,
+        });
+      }
+
+      const caller = await resolveCaller(req);
+      if (!caller) {
+        return sendJson(res, 401, { error: 'Missing player identity (Bearer token or X-Guest-Id)' });
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/assignments') {
+        const body = await readJsonBody(req);
+        const out = await handleCreateAssignment(caller, body);
+        return sendJson(res, out.status, out.data);
+      }
+
+      const attemptMatch = urlPath.match(/^\/api\/assignments\/([^/]+)\/attempt$/);
+      if (req.method === 'POST' && attemptMatch) {
+        const body = await readJsonBody(req);
+        const out = await handleRecordAttempt(caller, decodeURIComponent(attemptMatch[1]), body);
+        return sendJson(res, out.status, out.data);
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/players/migrate') {
+        const body = await readJsonBody(req);
+        const out = await handleMigrateGuest(caller, body);
+        return sendJson(res, out.status, out.data);
+      }
+
+      return sendJson(res, 404, { error: 'Unknown API endpoint' });
+    } catch (err) {
+      return sendJson(res, 500, { error: err?.message || 'Internal server error' });
+    }
+  }
+
+  // Static SPA serving
   const safePath = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(DIST_DIR, safePath === '/' ? 'index.html' : safePath);
 
@@ -46,5 +745,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`OUTLIER running at http://localhost:${PORT}`);
+  console.log(`OUTLIER running at http://localhost:${PORT} (backend=${backendMode}, catalog=${CATALOG.length})`);
 });

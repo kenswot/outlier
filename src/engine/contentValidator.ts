@@ -68,6 +68,19 @@ export function computePuzzleFingerprint(puzzle: Puzzle): string {
   return `${puzzle.family}::${puzzle.layout}::${promptPart}::${premisePart}::${optionsPart}`;
 }
 
+/**
+ * Semantic structural template signature: strips concrete numbers and specific
+ * option values to detect identical reasoning problems disguised with swapped
+ * numbers or labels.
+ */
+export function computeSemanticTemplateSignature(puzzle: Puzzle): string {
+  const skeletonPrompt = normalizeText(puzzle.prompt).replace(/\b\d+\b/g, '<N>');
+  const skeletonPremise = puzzle.premise
+    ? normalizeText(puzzle.premise).replace(/\b\d+\b/g, '<N>')
+    : '';
+  return `${puzzle.family}::${puzzle.layout}::${puzzle.type}::${skeletonPrompt}::${skeletonPremise}`;
+}
+
 export function validateSinglePuzzle(puzzle: Puzzle): PuzzleValidationIssue[] {
   const issues: PuzzleValidationIssue[] = [];
   const id = puzzle.id?.trim() || '(missing)';

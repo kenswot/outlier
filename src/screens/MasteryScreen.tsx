@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import { useState } from 'react';
 import {
   Award,
@@ -10,6 +11,9 @@ import {
   Eye,
   Flame,
   Hash,
+  LogIn,
+  LogOut,
+  ShieldCheck,
   Sparkles,
   Star,
   TrendingUp,
@@ -28,6 +32,10 @@ import type { AchievementDefinition, PlayerProgress } from '../types/puzzle';
 
 interface MasteryScreenProps {
   progress: PlayerProgress;
+  authUser: User | null;
+  guestId: string;
+  onSignInWithGoogle: () => Promise<void>;
+  onSignOut: () => Promise<void>;
 }
 
 const ACHIEVEMENT_ICONS: Record<AchievementDefinition['iconName'], typeof Award> = {
@@ -43,12 +51,28 @@ const ACHIEVEMENT_ICONS: Record<AchievementDefinition['iconName'], typeof Award>
 };
 
 /**
- * Focused Profile & Mastery screen — Rank/XP, Adaptive Stage, 7-dimension
- * Intelligence Profile (with clean empty state), collapsible First-7-Days
- * checklist, and 9 Achievements.
+ * Focused Profile & Mastery screen — Rank/XP, Adaptive Stage, optional Google
+ * Sign-In for cross-device history sync, 7-dimension Intelligence Profile,
+ * collapsible First-7-Days checklist, and 9 Achievements.
  */
-export function MasteryScreen({ progress }: MasteryScreenProps) {
+export function MasteryScreen({
+  progress,
+  authUser,
+  guestId,
+  onSignInWithGoogle,
+  onSignOut,
+}: MasteryScreenProps) {
   const [milestonesOpen, setMilestonesOpen] = useState(progress.totalPuzzlesSolved < 6);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const handleAuthAction = async (fn: () => Promise<void>) => {
+    setAuthBusy(true);
+    try {
+      await fn();
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const rank = getPlayerRank(progress.xp);
   const totalStars = getTotalStars(progress);
@@ -144,6 +168,63 @@ export function MasteryScreen({ progress }: MasteryScreenProps) {
               Solved
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Optional Cross-Device Account & Question History Sync */}
+      <section className="outlier-card rounded-3xl p-4" aria-label="Account and progress sync">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: authUser ? 'var(--correct-soft)' : 'var(--bg-stage)',
+                color: authUser ? 'var(--correct)' : 'var(--accent-primary)',
+              }}
+            >
+              <ShieldCheck className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-bold">
+                {authUser ? authUser.email ?? authUser.displayName ?? 'Signed in' : 'Guest Profile'}
+              </div>
+              <div className="truncate text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                {authUser
+                  ? 'Personalized history synced across devices'
+                  : `ID: ${guestId.slice(0, 14)}… · Sign in to keep history across devices`}
+              </div>
+            </div>
+          </div>
+          {authUser ? (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => handleAuthAction(onSignOut)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-opacity disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--bg-stage)',
+                color: 'var(--ink-secondary)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => handleAuthAction(onSignInWithGoogle)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-opacity disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--ink-on-accent)',
+              }}
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              {authBusy ? 'Signing in…' : 'Sign in with Google'}
+            </button>
+          )}
         </div>
       </section>
 

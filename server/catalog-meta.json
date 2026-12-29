@@ -1,0 +1,1022 @@
+[
+  {
+    "id": "obs-01",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "optical-3x3",
+    "type": "field-angle",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-02",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "geometry-sides",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-03",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "dot-count",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-04",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "optical-3x3",
+    "type": "field-shape",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-05",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "bars-rhythm",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-06",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "polygon-octa",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-07",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "mirror-symmetry",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-08",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "color-sequence",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-09",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "clock-angle",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-10",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "depth-occlusion",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-11",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "orbit-direction",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-12",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "optical-3x3",
+    "type": "field-fill",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-01",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "compound-words",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-02",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "palindrome",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-03",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "grid-2x2",
+    "type": "game-medium",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-04",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "silent-letter",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-05",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "double-letters",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-06",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "anagram-group",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-07",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "grid-2x2",
+    "type": "navigation-tools",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-08",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "same-start-end",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-09",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "grid-2x2",
+    "type": "measurement-units",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-10",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "alphabetical-letters",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-11",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "grid-2x2",
+    "type": "physical-state",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-12",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "isogram-check",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-01",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "code-rule",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-02",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "divisibility-filter",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-03",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "set-membership",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-04",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "range-bound",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-05",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "ordering-deduction",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-06",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "pair-sum-parity",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-07",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "relative-rank",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-08",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "truth-implication",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-09",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "mirror-code",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-10",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "modulo-constraint",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-11",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "set-intersection",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-12",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "inequality-system",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-01",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "doubling-sequence",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-02",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "perfect-squares",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-03",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "constant-step",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-04",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "step-seven",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-05",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "fibonacci-rail",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-06",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "tripling-rail",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-07",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "prime-numbers",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-08",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "perfect-cubes",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-09",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "digit-sum",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-10",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "equivalent-ratios",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-11",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "value-invariant",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-12",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "square-rail",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-01",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "calendar-days",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-02",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "numeric-palindrome",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-03",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "roman-letters",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-04",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "hidden-animal",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-05",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "clue-elimination",
+    "type": "word-length-match",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-06",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "keyboard-top-row",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-07",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "time-equivalence",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-08",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "zero-vowels",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-09",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "percent-symmetry",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-10",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "mirror-letters",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-11",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "zero-product",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-12",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "clue-elimination",
+    "type": "century-leap",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-01",
+    "worldId": "mastery",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "mastery-bars",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-02",
+    "worldId": "mastery",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "mastery-triangular",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-03",
+    "worldId": "mastery",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "mastery-prime-sum",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-04",
+    "worldId": "mastery",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "mastery-reverse-alpha",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-05",
+    "worldId": "mastery",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "mastery-clocks",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-06",
+    "worldId": "mastery",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "mastery-powers",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-13",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "polygon-tri-quad",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-14",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "optical-3x3",
+    "type": "field-circle-ring",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-15",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "dot-symmetry",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-16",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "bars-mirror",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-17",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "rings-outer-mismatch",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "obs-18",
+    "worldId": "observation",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "clock-acute",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-13",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "prefix-re",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-14",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "grid-2x2",
+    "type": "cardinal-directions",
+    "difficulty": "easy",
+    "stage": 1,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-15",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "five-vowels-check",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-16",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "suffix-less",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-17",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "grid-2x2",
+    "type": "noble-gases",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "con-18",
+    "worldId": "connections",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "anagram-earth",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-13",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "multiple-of-three",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-14",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "last-digit-rule",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-15",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "difference-invariant",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-16",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "product-bound",
+    "difficulty": "medium",
+    "stage": 4,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-17",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "descending-digits",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "log-18",
+    "worldId": "logic",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "conditional-blue",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-13",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "step-four",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-14",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "countdown-rail",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-15",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "multiples-of-11",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-16",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "halving-rail",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-17",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "ratio-half",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "pat-18",
+    "worldId": "patterns",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "value-thirty-six",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-13",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "palindrome-year",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-14",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "roman-values",
+    "difficulty": "easy",
+    "stage": 2,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-15",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "hidden-color",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-16",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "dozen-math",
+    "difficulty": "medium",
+    "stage": 3,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-17",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "word-stack",
+    "type": "keyboard-home-row",
+    "difficulty": "hard",
+    "stage": 5,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "dec-18",
+    "worldId": "deception",
+    "family": "TWIST",
+    "layout": "clue-elimination",
+    "type": "zero-exponent",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-07",
+    "worldId": "mastery",
+    "family": "CRACK",
+    "layout": "sequence-rail",
+    "type": "mastery-prime-rail",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-08",
+    "worldId": "mastery",
+    "family": "LOGIC",
+    "layout": "clue-elimination",
+    "type": "mastery-square-even",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-09",
+    "worldId": "mastery",
+    "family": "THINK",
+    "layout": "word-stack",
+    "type": "mastery-vowel-order",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-10",
+    "worldId": "mastery",
+    "family": "SEE",
+    "layout": "grid-2x2",
+    "type": "mastery-dot-sum",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-11",
+    "worldId": "mastery",
+    "family": "TWIST",
+    "layout": "grid-2x2",
+    "type": "mastery-binary",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  },
+  {
+    "id": "mas-12",
+    "worldId": "mastery",
+    "family": "CRACK",
+    "layout": "grid-2x2",
+    "type": "mastery-factorial",
+    "difficulty": "hard",
+    "stage": 6,
+    "validationStatus": "approved"
+  }
+]

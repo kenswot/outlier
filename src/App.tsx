@@ -84,7 +84,15 @@ function OutlierShell() {
             />
           )}
 
-          {game.activeTab === 'profile' && <MasteryScreen progress={game.progress} />}
+          {game.activeTab === 'profile' && (
+            <MasteryScreen
+              progress={game.progress}
+              authUser={game.authUser}
+              guestId={game.guestId}
+              onSignInWithGoogle={game.signInWithGoogle}
+              onSignOut={game.signOut}
+            />
+          )}
 
           <BottomNav
             activeTab={game.activeTab}

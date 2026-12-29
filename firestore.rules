@@ -1,0 +1,89 @@
+rules_version = '2';
+
+// Assumed Data Model (Database: outlier-db):
+// All 4 collections are strictly server-owned and accessed exclusively via
+// server.js using the Firebase Admin SDK (firebase-admin/firestore) with
+// verified Firebase Auth ID tokens or validated anonymous guest IDs.
+// Browser clients use Firebase Auth only (src/engine/firebaseClient.ts) and
+// never read or write Firestore directly.
+//
+// 1. Collection players (ID: Firebase Auth UID or guest_<uuid>)
+//    - playerId: string (required, immutable, size <= 128)
+//    - isGuest: bool (required)
+//    - migratedTo: string (optional, size <= 128)
+//    - stats: map (totalAnswered: number, totalCorrect: number, avgResponseTimeMs: number, recentResults: list, familyStats: map)
+//    - createdAt: timestamp (required, immutable)
+//    - updatedAt: timestamp (required)
+//
+// 2. Collection assignments (ID: asgn_<id>)
+//    - assignmentId: string (required, immutable, size <= 128)
+//    - playerId: string (required, immutable, size <= 128)
+//    - idempotencyKey: string (required, immutable, size <= 128)
+//    - mode: string (required, immutable, size <= 32)
+//    - scope: string (required, immutable, 'campaign' | 'daily')
+//    - worldId: string (optional, size <= 32)
+//    - levelId: string (optional, size <= 64)
+//    - levelNumber: number (optional)
+//    - dailyKey: string (optional, size <= 32)
+//    - status: string (required, 'active' | 'completed' | 'abandoned')
+//    - puzzleIds: list<string> (required, size <= 50)
+//    - difficultyStages: list<number> (required, size <= 50)
+//    - currentIndex: number (required, >= 0)
+//    - sessionScore: number (required, >= 0)
+//    - recycledCount: number (required, >= 0)
+//    - exhaustionTier: string (required, size <= 64)
+//    - createdAt: timestamp (required, immutable)
+//    - updatedAt: timestamp (required)
+//
+// 3. Collection question_exposures (ID: <playerId>__<scope>__<puzzleId>)
+//    - playerId: string (required, immutable, size <= 128)
+//    - scope: string (required, immutable, 'campaign' | 'daily')
+//    - puzzleId: string (required, immutable, size <= 64)
+//    - encounterCount: number (required, >= 1)
+//    - firstServedAt: timestamp (required, immutable)
+//    - lastServedAt: timestamp (required)
+//    - lastAssignmentId: string (required, size <= 128)
+//    - lastLevelId: string (optional, size <= 64)
+//    - lastWorldId: string (optional, size <= 32)
+//
+// 4. Collection question_completions (ID: <assignmentId>__<puzzleId>)
+//    - completionId: string (required, immutable, size <= 192)
+//    - playerId: string (required, immutable, size <= 128)
+//    - assignmentId: string (required, immutable, size <= 128)
+//    - puzzleId: string (required, immutable, size <= 64)
+//    - selectedOptionId: string (required, size <= 64)
+//    - isCorrect: bool (required)
+//    - responseTimeMs: number (required, >= 0)
+//    - pointsEarned: number (required, >= 0)
+//    - completedAt: timestamp (required, immutable)
+//
+// Access Matrix:
+// - players/{playerId}:              get/list/create/update/delete -> Server Admin SDK only (client denied)
+// - assignments/{assignmentId}:      get/list/create/update/delete -> Server Admin SDK only (client denied)
+// - question_exposures/{exposureId}: get/list/create/update/delete -> Server Admin SDK only (client denied)
+// - question_completions/{id}:       get/list/create/update/delete -> Server Admin SDK only (client denied)
+// - All other paths:                 get/list/create/update/delete -> Denied by default
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /players/{playerId} {
+      allow read, write: if false;
+    }
+
+    match /assignments/{assignmentId} {
+      allow read, write: if false;
+    }
+
+    match /question_exposures/{exposureId} {
+      allow read, write: if false;
+    }
+
+    match /question_completions/{completionId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

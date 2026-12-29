@@ -1,8 +1,20 @@
+import type { User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getActiveSeasonalEvent } from '../data/seasons';
 import { getLevelById } from '../data/worlds';
 import { analyticsEngine } from '../engine/analyticsEngine';
 import { recordEncounter } from '../engine/antiRepetition';
+import {
+  getOrCreateGuestId,
+  migrateGuestHistoryToAccount,
+  requestPersonalizedAssignment,
+  syncAttemptToBackend,
+} from '../engine/backendClient';
+import {
+  signInWithGoogleAccount,
+  signOutAccount,
+  subscribeAuthState,
+} from '../engine/firebaseClient';
 import { triggerHaptic } from '../engine/haptics';
 import { getActiveWeeklyTournament, getUtcWeekKey } from '../engine/leagueEngine';
 import {
@@ -55,6 +67,18 @@ export function useOutlierGame() {
   const [activeCheckpoint, setActiveCheckpoint] = useState<ActiveSessionCheckpoint | null>(() =>
     storageRepository.loadActiveSession()
   );
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [guestId] = useState<string>(() => getOrCreateGuestId());
+  const activeAssignmentIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return subscribeAuthState((user) => {
+      setAuthUser(user);
+      if (user) {
+        migrateGuestHistoryToAccount().catch(() => {});
+      }
+    });
+  }, []);
 
   const [selectedWorldId, setSelectedWorldId] = useState<WorldId>(() => {
     const nextId = getNextPlayableLevel(storageRepository.loadProgress());
@@ -146,6 +170,7 @@ export function useOutlierGame() {
     ) => {
       clearBlitzTimers();
       persistCheckpoint(null);
+      activeAssignmentIdRef.current = null;
 
       const sid = opts?.sessionId ?? sessionIdRef.current;
       const tournament = getActiveWeeklyTournament();
@@ -435,18 +460,66 @@ export function useOutlierGame() {
 
   const startLevel = useCallback(
     (levelId: string, isReplay = false) => {
-      const recentSessionIds = progressRef.current.sessionHistory
-        .slice(0, 3)
-        .map((s) => s.sessionId);
-      const selection = buildLevelPuzzles(levelId, progressRef.current.encounterHistory, {
-        excludeSessionIds: recentSessionIds,
-      });
-      if (selection.puzzles.length === 0) return;
-      launchSession('journey', selection.puzzles, {
+      const level = getLevelById(levelId);
+      if (!level) return;
+
+      const idempotencyKey = `${levelId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+      // Attempt authoritative server-side transactional assignment first; fall back cleanly offline
+      requestPersonalizedAssignment({
+        idempotencyKey,
+        action: isReplay ? 'replay' : 'start',
+        mode: 'journey',
+        worldId: level.worldId,
         levelId,
-        isReplay,
-        recycledCount: selection.recycledCount,
-      });
+        levelNumber: level.number,
+        count: level.puzzleCount ?? level.puzzleIds.length,
+      })
+        .then((remote) => {
+          if (remote && remote.puzzleIds.length > 0) {
+            const resolved = remote.puzzleIds
+              .map((id) => puzzleCatalog.getById(id))
+              .filter((p): p is Puzzle => Boolean(p));
+            if (resolved.length > 0) {
+              activeAssignmentIdRef.current = remote.assignmentId;
+              launchSession('journey', resolved, {
+                levelId,
+                isReplay,
+                recycledCount: remote.recycledCount,
+              });
+              return;
+            }
+          }
+          // Offline fallback: cryptographically personalized local selection
+          activeAssignmentIdRef.current = null;
+          const recentSessionIds = progressRef.current.sessionHistory
+            .slice(0, 3)
+            .map((s) => s.sessionId);
+          const selection = buildLevelPuzzles(levelId, progressRef.current.encounterHistory, {
+            excludeSessionIds: recentSessionIds,
+          });
+          if (selection.puzzles.length === 0) return;
+          launchSession('journey', selection.puzzles, {
+            levelId,
+            isReplay,
+            recycledCount: selection.recycledCount,
+          });
+        })
+        .catch(() => {
+          activeAssignmentIdRef.current = null;
+          const recentSessionIds = progressRef.current.sessionHistory
+            .slice(0, 3)
+            .map((s) => s.sessionId);
+          const selection = buildLevelPuzzles(levelId, progressRef.current.encounterHistory, {
+            excludeSessionIds: recentSessionIds,
+          });
+          if (selection.puzzles.length === 0) return;
+          launchSession('journey', selection.puzzles, {
+            levelId,
+            isReplay,
+            recycledCount: selection.recycledCount,
+          });
+        });
     },
     [launchSession]
   );
@@ -508,20 +581,33 @@ export function useOutlierGame() {
         elapsedMs,
       });
 
-      const updatedEncounterHistory = recordEncounter(progressRef.current.encounterHistory, {
-        puzzleId: puzzle.id,
-        mode,
-        levelId: activeLevelId,
-        isCorrect,
-        sessionId: sessionIdRef.current,
-      });
-      const updatedProgress: PlayerProgress = {
-        ...progressRef.current,
-        encounterHistory: updatedEncounterHistory,
-      };
-      storageRepository.saveProgress(updatedProgress);
-      progressRef.current = updatedProgress;
-      setProgress(updatedProgress);
+      if (activeAssignmentIdRef.current) {
+        syncAttemptToBackend(activeAssignmentIdRef.current, {
+          puzzleId: puzzle.id,
+          selectedOptionId: optionId,
+          isCorrect,
+          responseTimeMs: elapsedMs,
+          pointsEarned,
+        }).catch(() => {});
+      }
+
+      // Daily Outlier is a shared global challenge and must not pollute campaign anti-repetition history
+      if (mode !== 'daily') {
+        const updatedEncounterHistory = recordEncounter(progressRef.current.encounterHistory, {
+          puzzleId: puzzle.id,
+          mode,
+          levelId: activeLevelId,
+          isCorrect,
+          sessionId: sessionIdRef.current,
+        });
+        const updatedProgress: PlayerProgress = {
+          ...progressRef.current,
+          encounterHistory: updatedEncounterHistory,
+        };
+        storageRepository.saveProgress(updatedProgress);
+        progressRef.current = updatedProgress;
+        setProgress(updatedProgress);
+      }
 
       const attempt: PuzzleAttempt = {
         puzzleId: puzzle.id,
@@ -670,6 +756,17 @@ export function useOutlierGame() {
     setSelectedWorldId('observation');
   }, []);
 
+  const signInWithGoogle = useCallback(async () => {
+    const user = await signInWithGoogleAccount();
+    if (user) {
+      await migrateGuestHistoryToAccount();
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await signOutAccount();
+  }, []);
+
   const currentPuzzle = puzzles[currentIndex] ?? null;
   const todayKey = getDailyKey();
   const isDailyCompletedToday = Boolean(progress.dailyRecords[todayKey]);
@@ -683,6 +780,10 @@ export function useOutlierGame() {
     progress,
     preferences,
     updatePreferences,
+    authUser,
+    guestId,
+    signInWithGoogle,
+    signOut,
     activeCheckpoint,
     resumeCheckpoint,
     discardCheckpoint,

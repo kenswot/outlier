@@ -6,7 +6,11 @@ import type {
   PuzzleFamily,
   SessionResult,
 } from '../types/puzzle';
-import { selectEligiblePuzzles, type SelectionResponse } from './antiRepetition';
+import type { SelectionResponse } from './antiRepetition';
+import {
+  selectPersonalizedLevelSet,
+  type PlayerPerformanceSignal,
+} from './difficultyModel';
 import { puzzleCatalog } from './puzzleCatalog';
 
 const BASE_POINTS: Record<Difficulty, number> = {
@@ -136,6 +140,7 @@ export function buildLevelPuzzles(
   options?: {
     catalog?: readonly Puzzle[];
     excludeSessionIds?: readonly string[];
+    performance?: PlayerPerformanceSignal;
     rng?: () => number;
   }
 ): SelectionResponse {
@@ -148,21 +153,51 @@ export function buildLevelPuzzles(
   const catalog = options?.catalog ?? puzzleCatalog.getApprovedPuzzles();
   const count = level.puzzleCount ?? level.puzzleIds.length;
 
-  const selection = selectEligiblePuzzles({
+  // CRITICAL: Exclude ONLY non-daily (campaign) exposures so shared Daily Outlier
+  // puzzles never interfere with ordinary campaign progression!
+  const exposedCampaignIds = new Set<string>();
+  const exposureTimestamps = new Map<string, number>();
+  const recentSessionSet = new Set(options?.excludeSessionIds ?? []);
+  const recentAssignmentPuzzleIds = new Set<string>();
+
+  for (const [pid, rec] of Object.entries(encounterHistory)) {
+    if (rec.lastMode === 'daily' && rec.encounterCount === 1) continue;
+    exposedCampaignIds.add(pid);
+    exposureTimestamps.set(pid, Date.parse(rec.lastEncounteredAt) || 0);
+    if (recentSessionSet.has(rec.lastSessionId)) {
+      recentAssignmentPuzzleIds.add(pid);
+    }
+  }
+
+  const selection = selectPersonalizedLevelSet({
     catalog,
-    encounterHistory,
-    count,
+    exposedCampaignIds,
+    exposureTimestamps,
+    recentAssignmentPuzzleIds,
     worldId: level.worldId,
-    difficulty: level.difficulty,
-    preferredPuzzleIds: level.puzzleIds,
-    allowCrossWorldFallback: true,
-    excludeSessionIds: options?.excludeSessionIds,
-    rng,
+    levelNumber: level.number,
+    count,
+    performance: options?.performance ?? {
+      recentAccuracy: null,
+      avgResponseMs: null,
+      consecutiveCorrect: 0,
+      recentMistakes: 0,
+      abandonmentRate: 0,
+      categoryAccuracy: {},
+    },
   });
 
+  const tierMap: Record<typeof selection.exhaustionTier, SelectionResponse['exhaustionTierUsed']> = {
+    'level-band-unseen': 'exact-unseen',
+    'world-unseen': 'neighbor-difficulty-unseen',
+    'cross-world-unseen': 'cross-world-unseen',
+    'recycled-lru': 'recycled-lru',
+  };
+
   return {
-    ...selection,
     puzzles: selection.puzzles.map((p) => shufflePuzzleOptions(p, rng)),
+    exhaustionTierUsed: tierMap[selection.exhaustionTier],
+    recycledCount: selection.recycledCount,
   };
 }
 

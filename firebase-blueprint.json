@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Persistent player identity (authenticated UID or anonymous guest ID) with progression, adaptive skill profile, and migration link.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string" },
+        "isGuest": { "type": "boolean" },
+        "migratedToUid": { "type": "string" },
+        "xp": { "type": "number" },
+        "skillIndex": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["playerId", "isGuest", "xp", "skillIndex", "createdAt", "updatedAt"]
+    },
+    "QuestionAssignment": {
+      "title": "QuestionAssignment",
+      "description": "Idempotent server-issued personalized question set for a specific player, world, level, and session.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string" },
+        "playerId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "mode": { "type": "string" },
+        "worldId": { "type": "string" },
+        "levelId": { "type": "string" },
+        "levelNumber": { "type": "number" },
+        "status": { "type": "string" },
+        "puzzleIds": { "type": "array", "items": { "type": "string" } },
+        "difficultyStages": { "type": "array", "items": { "type": "number" } },
+        "currentIndex": { "type": "number" },
+        "sessionScore": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "completedAt": { "type": "string" }
+      },
+      "required": ["assignmentId", "playerId", "idempotencyKey", "mode", "status", "puzzleIds", "createdAt"]
+    },
+    "QuestionExposure": {
+      "title": "QuestionExposure",
+      "description": "Authoritative per-player record of every question served (separated by campaign vs daily scope).",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string" },
+        "puzzleId": { "type": "string" },
+        "scope": { "type": "string" },
+        "worldId": { "type": "string" },
+        "levelId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "assignmentId": { "type": "string" },
+        "firstServedAt": { "type": "string" },
+        "lastServedAt": { "type": "string" },
+        "serveCount": { "type": "number" },
+        "difficultyStage": { "type": "number" },
+        "category": { "type": "string" }
+      },
+      "required": ["playerId", "puzzleId", "scope", "assignmentId", "firstServedAt", "lastServedAt", "serveCount"]
+    },
+    "QuestionCompletion": {
+      "title": "QuestionCompletion",
+      "description": "Immutable per-attempt completion record tracking answer result, response time, and attempt number.",
+      "type": "object",
+      "properties": {
+        "completionId": { "type": "string" },
+        "playerId": { "type": "string" },
+        "puzzleId": { "type": "string" },
+        "assignmentId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "levelId": { "type": "string" },
+        "worldId": { "type": "string" },
+        "scope": { "type": "string" },
+        "attemptStatus": { "type": "string" },
+        "isCorrect": { "type": "boolean" },
+        "responseTimeMs": { "type": "number" },
+        "attemptNumber": { "type": "number" },
+        "difficultyStage": { "type": "number" },
+        "category": { "type": "string" },
+        "completedAt": { "type": "string" }
+      },
+      "required": ["completionId", "playerId", "puzzleId", "assignmentId", "scope", "isCorrect", "responseTimeMs", "completedAt"]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": "PlayerProfile",
+      "description": "Server-managed player profile and progression state."
+    },
+    "/assignments/{assignmentId}": {
+      "schema": "QuestionAssignment",
+      "description": "Server-managed idempotent question assignments for Journey, Replay, Resume, and Daily."
+    },
+    "/question_exposures/{exposureId}": {
+      "schema": "QuestionExposure",
+      "description": "Server-managed anti-repetition exposure ledger scoped by campaign vs daily."
+    },
+    "/question_completions/{completionId}": {
+      "schema": "QuestionCompletion",
+      "description": "Server-managed question attempt completion records for adaptive difficulty and analytics."
+    }
+  }
+}
