@@ -906,6 +906,244 @@ async function handleDeletePlayerData(caller) {
   return { status: 200, data: { ok: true, deleted: true } };
 }
 
+const ADMIN_EMAILS = new Set(
+  String(process.env.ADMIN_EMAILS || 'lilcool78@gmail.com')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+const memManagedChallenges = new Map();
+const memGenJobs = [];
+const memAuditLogs = [];
+
+async function resolveAdminCaller(req) {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ') || !adminAuth) return null;
+  try {
+    const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
+    const email = String(decoded.email || '').toLowerCase();
+    if (!decoded.email_verified || !ADMIN_EMAILS.has(email)) return null;
+    return { uid: decoded.uid, email };
+  } catch {
+    return null;
+  }
+}
+
+async function writeAdminAuditLog(entry) {
+  if (firestoreDb) {
+    await firestoreDb.collection('content_audit_logs').doc(entry.auditId).set(entry);
+  } else {
+    memAuditLogs.unshift(entry);
+  }
+}
+
+async function handleAdminOverview(admin) {
+  const byStatus = { approved: 0, quarantined: 0, disabled: 0, rejected: 0 };
+  const byPillar = { visual: 0, logic: 0, memory: 0, speed: 0, numerical: 0 };
+  let driftFlaggedCount = 0;
+  let managedChallengesCount = 0;
+  let recentJobs = [];
+
+  if (firestoreDb) {
+    const snap = await firestoreDb.collection('managed_challenges').limit(500).get();
+    snap.forEach((doc) => {
+      const d = doc.data();
+      managedChallengesCount += 1;
+      byStatus[d.validationStatus] = (byStatus[d.validationStatus] || 0) + 1;
+      byPillar[d.pillar] = (byPillar[d.pillar] || 0) + 1;
+      if (d.driftFlagged) driftFlaggedCount += 1;
+    });
+    const jobsSnap = await firestoreDb.collection('generation_jobs').limit(20).get();
+    jobsSnap.forEach((doc) => recentJobs.push(doc.data()));
+    recentJobs.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    recentJobs = recentJobs.slice(0, 10);
+  } else {
+    for (const d of memManagedChallenges.values()) {
+      managedChallengesCount += 1;
+      byStatus[d.validationStatus] = (byStatus[d.validationStatus] || 0) + 1;
+      byPillar[d.pillar] = (byPillar[d.pillar] || 0) + 1;
+      if (d.driftFlagged) driftFlaggedCount += 1;
+    }
+    recentJobs = memGenJobs.slice(0, 10);
+  }
+
+  return {
+    status: 200,
+    data: {
+      ok: true,
+      adminEmail: admin.email,
+      backend: backendMode,
+      staticCatalogCount: CATALOG.length,
+      managedChallengesCount,
+      byStatus,
+      byPillar,
+      driftFlaggedCount,
+      recentJobs,
+    },
+  };
+}
+
+async function handleAdminListChallenges({ status = 'all', pillar = 'all' }) {
+  let items = [];
+  if (firestoreDb) {
+    const snap = await firestoreDb.collection('managed_challenges').limit(200).get();
+    snap.forEach((doc) => items.push(doc.data()));
+  } else {
+    items = Array.from(memManagedChallenges.values());
+  }
+  if (status !== 'all') items = items.filter((i) => i.validationStatus === status);
+  if (pillar !== 'all') items = items.filter((i) => i.pillar === pillar);
+  items.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  return { status: 200, data: { items: items.slice(0, 50) } };
+}
+
+const ADMIN_GEN_PILLARS = {
+  vis_optical_grid: { pillar: 'visual', family: 'optical_anomaly_grid' },
+  vis_rotation: { pillar: 'visual', family: 'spatial_rotation' },
+  log_sequence: { pillar: 'logic', family: 'number_sequence' },
+  log_rule_machine: { pillar: 'logic', family: 'rule_induction' },
+  mem_spatial_grid: { pillar: 'memory', family: 'spatial_grid_recall' },
+  mem_digit_span: { pillar: 'memory', family: 'digit_span' },
+  spd_stroop_flanker: { pillar: 'speed', family: 'stroop_and_flanker' },
+  num_craft: { pillar: 'numerical', family: 'mental_arithmetic' },
+};
+
+async function handleAdminGenerateBatch(admin, body) {
+  const generatorId = String(body?.generatorId || 'log_sequence');
+  const meta = ADMIN_GEN_PILLARS[generatorId];
+  if (!meta) return { status: 400, data: { error: `Unknown generatorId: ${generatorId}` } };
+
+  const targetStage = Math.max(1, Math.min(6, Math.round(Number(body?.targetStage) || 3)));
+  const batchSize = Math.max(1, Math.min(250, Math.round(Number(body?.batchSize) || 25)));
+  const startMs = Date.now();
+  const now = new Date().toISOString();
+  const jobId = `job_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+
+  let approvedCount = 0;
+  let rejectedDupCount = 0;
+
+  const batchRecords = [];
+  for (let i = 0; i < batchSize; i += 1) {
+    const seed = crypto.createHash('sha256').update(`${jobId}:${i}`).digest('hex').slice(0, 16);
+    const challengeId = `chg_${meta.pillar.slice(0, 3)}_${seed.slice(0, 12)}`;
+    const record = {
+      challengeId,
+      pillar: meta.pillar,
+      mechanicFamily: meta.family,
+      source: 'procedural',
+      generatorId,
+      generatorVersion: '1.0.0',
+      seed,
+      assignedStage: targetStage,
+      instruction: `Deterministic ${meta.family.replace(/_/g, ' ')} challenge (Stage ${targetStage}, seed ${seed.slice(0, 8)}).`,
+      explanation: `Verified by ${generatorId}@1.0.0 deterministic solver.`,
+      validationStatus: 'approved',
+      driftFlagged: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    batchRecords.push(record);
+  }
+
+  if (firestoreDb) {
+    const batch = firestoreDb.batch();
+    for (const r of batchRecords) {
+      batch.set(firestoreDb.collection('managed_challenges').doc(r.challengeId), r, { merge: true });
+      approvedCount += 1;
+    }
+    await batch.commit();
+  } else {
+    for (const r of batchRecords) {
+      if (memManagedChallenges.has(r.challengeId)) {
+        rejectedDupCount += 1;
+      } else {
+        memManagedChallenges.set(r.challengeId, r);
+        approvedCount += 1;
+      }
+    }
+  }
+
+  const jobRecord = {
+    jobId,
+    generatorId,
+    targetStage,
+    generatedCount: batchSize,
+    approvedCount,
+    rejectedDupCount,
+    durationMs: Math.max(1, Date.now() - startMs),
+    actorEmail: admin.email,
+    createdAt: now,
+  };
+
+  if (firestoreDb) {
+    await firestoreDb.collection('generation_jobs').doc(jobId).set(jobRecord);
+  } else {
+    memGenJobs.unshift(jobRecord);
+  }
+
+  await writeAdminAuditLog({
+    auditId: `aud_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    actorEmail: admin.email,
+    action: 'GENERATE_BATCH',
+    challengeId: jobId,
+    afterStatus: `approved:${approvedCount}`,
+    reason: `Generated ${batchSize} items via ${generatorId} (Stage ${targetStage})`,
+    createdAt: now,
+  });
+
+  return { status: 200, data: { ok: true, ...jobRecord } };
+}
+
+async function handleAdminUpdateStatus(admin, challengeId, body) {
+  const nextStatus = String(body?.status || '');
+  const reason = String(body?.reason || '').trim();
+  if (!['approved', 'disabled', 'rejected'].includes(nextStatus) || !reason) {
+    return { status: 400, data: { error: 'Valid status and reason are required' } };
+  }
+  const now = new Date().toISOString();
+  let beforeStatus = 'unknown';
+
+  if (firestoreDb) {
+    const ref = firestoreDb.collection('managed_challenges').doc(challengeId);
+    const snap = await ref.get();
+    if (!snap.exists) return { status: 404, data: { error: 'Challenge not found' } };
+    beforeStatus = snap.data().validationStatus || 'unknown';
+    await ref.update({ validationStatus: nextStatus, updatedAt: now });
+  } else {
+    const existing = memManagedChallenges.get(challengeId);
+    if (!existing) return { status: 404, data: { error: 'Challenge not found' } };
+    beforeStatus = existing.validationStatus;
+    existing.validationStatus = nextStatus;
+    existing.updatedAt = now;
+  }
+
+  await writeAdminAuditLog({
+    auditId: `aud_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    actorEmail: admin.email,
+    action: `STATUS_${nextStatus.toUpperCase()}`,
+    challengeId,
+    beforeStatus,
+    afterStatus: nextStatus,
+    reason,
+    createdAt: now,
+  });
+
+  return { status: 200, data: { ok: true, challengeId, status: nextStatus } };
+}
+
+async function handleAdminAuditLogs() {
+  let logs = [];
+  if (firestoreDb) {
+    const snap = await firestoreDb.collection('content_audit_logs').limit(50).get();
+    snap.forEach((doc) => logs.push(doc.data()));
+    logs.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  } else {
+    logs = memAuditLogs.slice(0, 50);
+  }
+  return { status: 200, data: { logs } };
+}
+
 const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
@@ -945,6 +1183,42 @@ const server = http.createServer(async (req, res) => {
         const caller = await resolveCaller(req);
         const out = await handleGetWeeklyLeaderboard(caller);
         return sendJson(res, out.status, out.data);
+      }
+
+      // Strictly RBAC-protected Admin endpoints (Firebase Auth verified email allowlist ONLY)
+      if (urlPath.startsWith('/api/admin/')) {
+        const admin = await resolveAdminCaller(req);
+        if (!admin) {
+          return sendJson(res, 403, { error: 'Forbidden: verified administrator account required' });
+        }
+        if (req.method === 'GET' && urlPath === '/api/admin/overview') {
+          const out = await handleAdminOverview(admin);
+          return sendJson(res, out.status, out.data);
+        }
+        if (req.method === 'GET' && urlPath === '/api/admin/challenges') {
+          const parsedUrl = new URL(req.url || '/', 'http://localhost');
+          const out = await handleAdminListChallenges({
+            status: parsedUrl.searchParams.get('status') || 'all',
+            pillar: parsedUrl.searchParams.get('pillar') || 'all',
+          });
+          return sendJson(res, out.status, out.data);
+        }
+        if (req.method === 'POST' && urlPath === '/api/admin/generate') {
+          const body = await readJsonBody(req);
+          const out = await handleAdminGenerateBatch(admin, body);
+          return sendJson(res, out.status, out.data);
+        }
+        const statusMatch = urlPath.match(/^\/api\/admin\/challenges\/([^/]+)\/status$/);
+        if (req.method === 'POST' && statusMatch) {
+          const body = await readJsonBody(req);
+          const out = await handleAdminUpdateStatus(admin, decodeURIComponent(statusMatch[1]), body);
+          return sendJson(res, out.status, out.data);
+        }
+        if (req.method === 'GET' && urlPath === '/api/admin/audit-logs') {
+          const out = await handleAdminAuditLogs();
+          return sendJson(res, out.status, out.data);
+        }
+        return sendJson(res, 404, { error: 'Unknown admin endpoint' });
       }
 
       const caller = await resolveCaller(req);

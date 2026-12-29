@@ -59,6 +59,9 @@ const GameplayScreen = lazy(() =>
 const CompletionScreen = lazy(() =>
   import('./screens/CompletionScreen').then((m) => ({ default: m.CompletionScreen }))
 );
+const AdminDashboardScreen = lazy(() =>
+  import('./screens/AdminDashboardScreen').then((m) => ({ default: m.AdminDashboardScreen }))
+);
 
 type CognitiveFlow =
   | { kind: 'none' }
@@ -336,6 +339,29 @@ function OutlierShell() {
       game.exitToHub('play');
     }
   };
+
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.location.pathname === '/admin'
+  );
+
+  if (isAdminRoute) {
+    return (
+      <div className="min-h-[100dvh] w-full">
+        <Suspense fallback={<ScreenFallback />}>
+          <AdminDashboardScreen
+            authUser={game.authUser}
+            onSignInWithGoogle={game.signInWithGoogle}
+            onExitAdmin={() => {
+              if (typeof window !== 'undefined') {
+                window.history.pushState({}, '', '/');
+              }
+              setIsAdminRoute(false);
+            }}
+          />
+        </Suspense>
+      </div>
+    );
+  }
 
   if (!platformProfile.onboardingCompleted && game.screen === 'hub' && cogFlow.kind === 'none') {
     return (
