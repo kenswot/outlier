@@ -49,6 +49,22 @@
   --family-twist: var(--world-deception);
   --family-twist-soft: var(--world-deception-soft);
 
+  /* 5 Cognitive Pillar Accents (WCAG AA compliant) */
+  --pillar-visual: #2563EB;
+  --pillar-visual-soft: #E8F0FE;
+  --pillar-logic: #7C3AED;
+  --pillar-logic-soft: #F1EBFE;
+  --pillar-memory: #0D9488;
+  --pillar-memory-soft: #E2F6F4;
+  --pillar-speed: #C26B09;
+  --pillar-speed-soft: #FEF3E2;
+  --pillar-numerical: #059669;
+  --pillar-numerical-soft: #E3F7EF;
+
+  --ink-on-accent: #FFFFFF;
+  --correct: var(--state-correct);
+  --correct-soft: var(--state-correct-soft);
+
   /* Semantic Discovery Feedback */
   --state-correct: #176E4A;
   --state-correct-ink: #FFFFFF;
@@ -86,6 +102,7 @@
   --ink-secondary: #B5AFA3;
   --ink-muted: #847E73;
   --ink-inverse: #11100E;
+  --ink-on-accent: #FFFFFF;
 
   --border-subtle: #312E28;
   --border-strong: #4A453C;
@@ -95,6 +112,17 @@
   --accent-primary-hover: #F3785E;
   --accent-primary-lip: #A63A23;
   --accent-primary-soft: #331D17;
+
+  --pillar-visual: #60A5FA;
+  --pillar-visual-soft: #17243D;
+  --pillar-logic: #A78BFA;
+  --pillar-logic-soft: #251B3D;
+  --pillar-memory: #2DD4BF;
+  --pillar-memory-soft: #122E2C;
+  --pillar-speed: #FBBF24;
+  --pillar-speed-soft: #322510;
+  --pillar-numerical: #34D399;
+  --pillar-numerical-soft: #122E24;
 
   --world-observation: #4DC4BC;
   --world-observation-soft: #152D2B;
@@ -113,6 +141,8 @@
   --state-correct-ink: #0C2117;
   --state-correct-soft: #142B20;
   --state-correct-border: #2B6D4E;
+  --correct: var(--state-correct);
+  --correct-soft: var(--state-correct-soft);
 
   --state-incorrect: #F07468;
   --state-incorrect-soft: #331917;

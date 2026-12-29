@@ -657,11 +657,122 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
 };
 
+const RATE_BUCKETS = new Map();
+function isRateLimited(req) {
+  const ip =
+    String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local')
+      .split(',')[0]
+      .trim();
+  const now = Date.now();
+  const bucket = RATE_BUCKETS.get(ip) || { count: 0, resetAt: now + 60_000 };
+  if (now > bucket.resetAt) {
+    bucket.count = 0;
+    bucket.resetAt = now + 60_000;
+  }
+  bucket.count += 1;
+  RATE_BUCKETS.set(ip, bucket);
+  return bucket.count > 120;
+}
+
+async function handleSubmitCognitiveScore(caller, body) {
+  const {
+    sessionId,
+    pillar,
+    score = 0,
+    accuracy = 0,
+    correctCount = 0,
+    totalCount = 0,
+    durationMs = 1000,
+    avgReactionMs,
+    maxSpanReached,
+    stagePlayed = 1,
+  } = body || {};
+
+  const validPillars = new Set(['visual', 'logic', 'memory', 'speed', 'numerical']);
+  if (!sessionId || !validPillars.has(pillar)) {
+    return { status: 400, data: { error: 'Invalid sessionId or pillar' } };
+  }
+  if (correctCount < 0 || totalCount < 0 || correctCount > totalCount) {
+    return { status: 400, data: { error: 'Invalid attempt counts' } };
+  }
+
+  // Server-side anti-cheat plausibility checks
+  if (pillar === 'speed' && totalCount > 0) {
+    if (typeof avgReactionMs === 'number' && avgReactionMs < 130) {
+      return { status: 422, data: { error: 'Implausible reaction time rejected' } };
+    }
+    const perSec = totalCount / Math.max(1, durationMs / 1000);
+    if (perSec > 5.5) {
+      return { status: 422, data: { error: 'Implausible answer rate rejected' } };
+    }
+  }
+
+  const maxPlausibleScore = Math.max(300, totalCount * 320);
+  const acceptedScore = Math.max(0, Math.min(Math.round(Number(score) || 0), maxPlausibleScore));
+  const now = new Date().toISOString();
+
+  const record = {
+    sessionId: String(sessionId).slice(0, 128),
+    playerId: caller.playerId,
+    pillar,
+    score: acceptedScore,
+    accuracy: Math.max(0, Math.min(100, Math.round(Number(accuracy) || 0))),
+    correctCount,
+    totalCount,
+    durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
+    avgReactionMs: typeof avgReactionMs === 'number' ? Math.round(avgReactionMs) : null,
+    maxSpanReached: typeof maxSpanReached === 'number' ? Math.round(maxSpanReached) : null,
+    stagePlayed: Math.max(1, Math.min(6, Math.round(Number(stagePlayed) || 1))),
+    submittedAt: now,
+  };
+
+  if (firestoreDb) {
+    const docRef = firestoreDb
+      .collection('question_completions')
+      .doc(`score_${caller.playerId}_${record.sessionId}`);
+    await docRef.set(record, { merge: true });
+  }
+
+  return { status: 200, data: { ok: true, acceptedScore } };
+}
+
+async function handleDeletePlayerData(caller) {
+  if (firestoreDb) {
+    const collections = ['assignments', 'question_exposures', 'question_completions'];
+    for (const col of collections) {
+      const snap = await firestoreDb
+        .collection(col)
+        .where('playerId', '==', caller.playerId)
+        .limit(500)
+        .get();
+      if (!snap.empty) {
+        const batch = firestoreDb.batch();
+        snap.forEach((doc) => batch.delete(doc.ref));
+        await batch.commit();
+      }
+    }
+    await firestoreDb.collection('players').doc(caller.playerId).delete();
+    return { status: 200, data: { ok: true, deleted: true } };
+  }
+
+  mem.players.delete(caller.playerId);
+  for (const [k, v] of mem.assignments.entries()) {
+    if (v.playerId === caller.playerId) mem.assignments.delete(k);
+  }
+  for (const [k, v] of mem.exposures.entries()) {
+    if (v.playerId === caller.playerId) mem.exposures.delete(k);
+  }
+  return { status: 200, data: { ok: true, deleted: true } };
+}
+
 const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
   // API Routes
   if (urlPath.startsWith('/api/')) {
+    if (isRateLimited(req)) {
+      return sendJson(res, 429, { error: 'Too many requests — please slow down.' });
+    }
     try {
       if (req.method === 'GET' && urlPath === '/api/health') {
         return sendJson(res, 200, {
@@ -710,6 +821,17 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && urlPath === '/api/players/migrate') {
         const body = await readJsonBody(req);
         const out = await handleMigrateGuest(caller, body);
+        return sendJson(res, out.status, out.data);
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/scores/submit') {
+        const body = await readJsonBody(req);
+        const out = await handleSubmitCognitiveScore(caller, body);
+        return sendJson(res, out.status, out.data);
+      }
+
+      if (req.method === 'DELETE' && urlPath === '/api/players/me') {
+        const out = await handleDeletePlayerData(caller);
         return sendJson(res, out.status, out.data);
       }
 

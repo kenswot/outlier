@@ -1,20 +1,20 @@
-import { Calendar, Compass, Trophy, User } from 'lucide-react';
-import type { NavTab } from '../types/puzzle';
+import { BarChart3, Grid2x2, Home, Trophy } from 'lucide-react';
+import type { PlatformTab } from '../types/platform';
 
 interface BottomNavProps {
-  activeTab: NavTab;
-  hasPendingDaily: boolean;
-  onSelectTab: (tab: NavTab) => void;
+  activeTab: PlatformTab;
+  hasPendingWorkout: boolean;
+  onSelectTab: (tab: PlatformTab) => void;
 }
 
-const TABS: Array<{ id: NavTab; label: string; icon: typeof Compass }> = [
-  { id: 'play', label: 'Play', icon: Compass },
-  { id: 'daily', label: 'Daily', icon: Calendar },
+const TABS: Array<{ id: PlatformTab; label: string; icon: typeof Home }> = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'games', label: 'Games', icon: Grid2x2 },
   { id: 'compete', label: 'Compete', icon: Trophy },
-  { id: 'profile', label: 'Profile', icon: User },
+  { id: 'progress', label: 'Progress', icon: BarChart3 },
 ];
 
-export function BottomNav({ activeTab, hasPendingDaily, onSelectTab }: BottomNavProps) {
+export function BottomNav({ activeTab, hasPendingWorkout, onSelectTab }: BottomNavProps) {
   return (
     <nav
       aria-label="Main navigation"
@@ -43,7 +43,7 @@ export function BottomNav({ activeTab, hasPendingDaily, onSelectTab }: BottomNav
             >
               <span className="relative">
                 <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 1.9} />
-                {id === 'daily' && hasPendingDaily && !active && (
+                {id === 'home' && hasPendingWorkout && !active && (
                   <span
                     aria-hidden="true"
                     className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full"

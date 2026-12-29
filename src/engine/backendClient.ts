@@ -120,3 +120,45 @@ export async function migrateGuestHistoryToAccount(): Promise<{ migratedExposure
     return null;
   }
 }
+
+export async function submitCognitiveScoreToBackend(payload: {
+  sessionId: string;
+  pillar: string;
+  score: number;
+  accuracy: number;
+  correctCount: number;
+  totalCount: number;
+  durationMs: number;
+  avgReactionMs?: number;
+  maxSpanReached?: number;
+  stagePlayed: number;
+}): Promise<{ ok: boolean; acceptedScore?: number } | null> {
+  if (typeof window === 'undefined' || !navigator.onLine) return null;
+  try {
+    const headers = await buildAuthHeaders();
+    const res = await fetch('/api/scores/submit', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { ok: boolean; acceptedScore?: number };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteAccountDataOnBackend(): Promise<boolean> {
+  if (typeof window === 'undefined' || !navigator.onLine) return false;
+  try {
+    const headers = await buildAuthHeaders();
+    const res = await fetch('/api/players/me', {
+      method: 'DELETE',
+      headers,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
