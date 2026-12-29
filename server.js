@@ -249,8 +249,19 @@ function readJsonBody(req) {
   });
 }
 
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+};
+
 function sendJson(res, status, data) {
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
@@ -726,19 +737,146 @@ async function handleSubmitCognitiveScore(caller, body) {
     submittedAt: now,
   };
 
+  const weekKey = getCurrentWeekKey();
+  const handle = caller.isGuest
+    ? `Guest-${caller.playerId.slice(-4).toUpperCase()}`
+    : `Player-${caller.playerId.slice(0, 4).toUpperCase()}`;
+
   if (firestoreDb) {
     const docRef = firestoreDb
       .collection('question_completions')
       .doc(`score_${caller.playerId}_${record.sessionId}`);
     await docRef.set(record, { merge: true });
+
+    // Atomically update weekly leaderboard entry (read-before-write)
+    const lbRef = firestoreDb.collection('weekly_leaderboards').doc(`${weekKey}_${caller.playerId}`);
+    await firestoreDb.runTransaction(async (tx) => {
+      const snap = await tx.get(lbRef);
+      const prev = snap.exists ? snap.data() : null;
+      const sessions = (prev?.sessions || 0) + 1;
+      const totalScore = (prev?.totalScore || 0) + acceptedScore;
+      const bestSingleScore = Math.max(prev?.bestSingleScore || 0, acceptedScore);
+      tx.set(lbRef, {
+        weekKey,
+        playerId: caller.playerId,
+        handle,
+        totalScore,
+        bestSingleScore,
+        sessions,
+        lastPillar: pillar,
+        updatedAt: now,
+      });
+    });
+  } else {
+    const key = `${weekKey}_${caller.playerId}`;
+    const prev = memLeaderboards.get(key);
+    memLeaderboards.set(key, {
+      weekKey,
+      playerId: caller.playerId,
+      handle,
+      totalScore: (prev?.totalScore || 0) + acceptedScore,
+      bestSingleScore: Math.max(prev?.bestSingleScore || 0, acceptedScore),
+      sessions: (prev?.sessions || 0) + 1,
+      lastPillar: pillar,
+      updatedAt: now,
+    });
   }
 
-  return { status: 200, data: { ok: true, acceptedScore } };
+  return { status: 200, data: { ok: true, acceptedScore, weekKey } };
+}
+
+const memLeaderboards = new Map();
+const memAnalytics = [];
+
+function getCurrentWeekKey() {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+async function handleGetWeeklyLeaderboard(caller) {
+  const weekKey = getCurrentWeekKey();
+  let rows = [];
+
+  if (firestoreDb) {
+    const snap = await firestoreDb
+      .collection('weekly_leaderboards')
+      .where('weekKey', '==', weekKey)
+      .limit(200)
+      .get();
+    snap.forEach((doc) => rows.push(doc.data()));
+  } else {
+    for (const entry of memLeaderboards.values()) {
+      if (entry.weekKey === weekKey) rows.push(entry);
+    }
+  }
+
+  rows.sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0));
+  const ranked = rows.map((r, idx) => ({
+    rank: idx + 1,
+    handle: r.handle,
+    totalScore: r.totalScore || 0,
+    sessions: r.sessions || 0,
+    lastPillar: r.lastPillar || 'visual',
+    isCurrentUser: caller ? r.playerId === caller.playerId : false,
+  }));
+
+  const currentUserEntry = ranked.find((r) => r.isCurrentUser) || null;
+  return {
+    status: 200,
+    data: {
+      weekKey,
+      totalParticipants: ranked.length,
+      entries: ranked.slice(0, 25),
+      currentUser: currentUserEntry,
+    },
+  };
+}
+
+async function handleIngestAnalytics(caller, body) {
+  const events = Array.isArray(body?.events) ? body.events.slice(0, 50) : [];
+  if (events.length === 0) return { status: 200, data: { ok: true, ingested: 0 } };
+  const now = new Date().toISOString();
+
+  if (firestoreDb) {
+    const batch = firestoreDb.batch();
+    for (const ev of events) {
+      if (!ev || typeof ev.name !== 'string') continue;
+      const ref = firestoreDb.collection('analytics_events').doc();
+      batch.set(ref, {
+        playerId: caller.playerId,
+        isGuest: caller.isGuest,
+        name: String(ev.name).slice(0, 64),
+        props: ev.props && typeof ev.props === 'object' ? ev.props : {},
+        clientTs: typeof ev.timestamp === 'string' ? ev.timestamp.slice(0, 40) : now,
+        receivedAt: now,
+      });
+    }
+    await batch.commit();
+  } else {
+    for (const ev of events) {
+      if (ev && typeof ev.name === 'string') {
+        memAnalytics.push({ playerId: caller.playerId, name: ev.name, receivedAt: now });
+      }
+    }
+  }
+
+  return { status: 200, data: { ok: true, ingested: events.length } };
 }
 
 async function handleDeletePlayerData(caller) {
   if (firestoreDb) {
-    const collections = ['assignments', 'question_exposures', 'question_completions'];
+    const collections = [
+      'assignments',
+      'question_exposures',
+      'question_completions',
+      'weekly_leaderboards',
+      'analytics_events',
+    ];
     for (const col of collections) {
       const snap = await firestoreDb
         .collection(col)
@@ -761,6 +899,9 @@ async function handleDeletePlayerData(caller) {
   }
   for (const [k, v] of mem.exposures.entries()) {
     if (v.playerId === caller.playerId) mem.exposures.delete(k);
+  }
+  for (const [k, v] of memLeaderboards.entries()) {
+    if (v.playerId === caller.playerId) memLeaderboards.delete(k);
   }
   return { status: 200, data: { ok: true, deleted: true } };
 }
@@ -800,6 +941,12 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      if (req.method === 'GET' && urlPath === '/api/leaderboards/weekly') {
+        const caller = await resolveCaller(req);
+        const out = await handleGetWeeklyLeaderboard(caller);
+        return sendJson(res, out.status, out.data);
+      }
+
       const caller = await resolveCaller(req);
       if (!caller) {
         return sendJson(res, 401, { error: 'Missing player identity (Bearer token or X-Guest-Id)' });
@@ -830,6 +977,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, out.status, out.data);
       }
 
+      if (req.method === 'POST' && urlPath === '/api/analytics/events') {
+        const body = await readJsonBody(req);
+        const out = await handleIngestAnalytics(caller, body);
+        return sendJson(res, out.status, out.data);
+      }
+
       if (req.method === 'DELETE' && urlPath === '/api/players/me') {
         const out = await handleDeletePlayerData(caller);
         return sendJson(res, out.status, out.data);
@@ -850,17 +1003,20 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(filePath).toLowerCase();
+  const baseName = path.basename(filePath);
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const noCacheFile = ext === '.html' || baseName === 'sw.js' || baseName === 'manifest.json';
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
       return;
     }
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': contentType,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+      'Cache-Control': noCacheFile ? 'no-cache' : 'public, max-age=31536000, immutable',
     });
     res.end(data);
   });

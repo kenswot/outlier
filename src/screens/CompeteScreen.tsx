@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -11,6 +11,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { analyticsEngine } from '../engine/analyticsEngine';
+import {
+  fetchWeeklyLeaderboard,
+  type WeeklyLeaderboardResponse,
+} from '../engine/backendClient';
 import {
   LEAGUE_TIERS,
   getActiveWeeklyTournament,
@@ -29,9 +33,8 @@ interface CompeteScreenProps {
 }
 
 /**
- * Unified Competitive Arena merging Weekly Outlier Leagues & Championships,
- * 60-Second Blitz Arcade, and Friend Challenge Deep Links under a crisp
- * 2-segment toggle so each view has one unmistakable primary action.
+ * Unified Competitive Arena merging Verified Weekly Leaderboards,
+ * Weekly Championships, 60-Second Blitz Arcade, and Friend Challenge Deep Links.
  */
 export function CompeteScreen({
   progress,
@@ -42,6 +45,25 @@ export function CompeteScreen({
   const [subTab, setSubTab] = useState<'leagues' | 'blitz'>('leagues');
   const [friendSeed, setFriendSeed] = useState<string>(() => generateFriendSeed());
   const [copiedLink, setCopiedLink] = useState(false);
+  const [leaderboard, setLeaderboard] = useState<WeeklyLeaderboardResponse | null>(null);
+  const [lbLoading, setLbLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetchWeeklyLeaderboard()
+      .then((data) => {
+        if (active) {
+          setLeaderboard(data);
+          setLbLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLbLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const weekKey = getUtcWeekKey();
   const daysLeft = getDaysLeftInUtcWeek();
@@ -198,7 +220,80 @@ export function CompeteScreen({
             </div>
           </section>
 
-          {/* 7-Tier Outlier League Ladder (Honest local progression + global readiness) */}
+          {/* Live Verified Weekly Leaderboard */}
+          <section aria-label="Verified Weekly Leaderboard" className="px-1">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2
+                className="text-[11px] font-bold tracking-[0.12em] uppercase"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                Verified Weekly Standings
+              </h2>
+              <span className="font-mono-num text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                {leaderboard
+                  ? `${leaderboard.totalParticipants} active · ${leaderboard.weekKey}`
+                  : lbLoading
+                    ? 'Loading…'
+                    : 'Offline'}
+              </span>
+            </div>
+
+            <div
+              className="divide-y overflow-hidden rounded-2xl border"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              {lbLoading ? (
+                <div className="px-4 py-5 text-center text-xs" style={{ color: 'var(--ink-muted)' }}>
+                  Loading verified standings…
+                </div>
+              ) : !leaderboard || leaderboard.entries.length === 0 ? (
+                <div className="px-4 py-5 text-center text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                  Complete any cognitive game to post the first verified score this week.
+                </div>
+              ) : (
+                leaderboard.entries.slice(0, 10).map((entry) => (
+                  <div
+                    key={`${entry.rank}-${entry.handle}`}
+                    className="flex items-center justify-between px-4 py-2.5"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: entry.isCurrentUser ? 'var(--accent-primary-soft)' : 'transparent',
+                    }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="font-mono-num w-6 text-xs font-bold"
+                        style={{
+                          color: entry.rank <= 3 ? 'var(--star-gold)' : 'var(--ink-muted)',
+                        }}
+                      >
+                        #{entry.rank}
+                      </span>
+                      <div>
+                        <span className="text-xs font-bold">{entry.handle}</span>
+                        {entry.isCurrentUser && (
+                          <span
+                            className="ml-1.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase text-white"
+                            style={{ backgroundColor: 'var(--accent-primary)' }}
+                          >
+                            You
+                          </span>
+                        )}
+                        <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                          {entry.sessions} {entry.sessions === 1 ? 'session' : 'sessions'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono-num text-xs font-bold">
+                      {entry.totalScore} pts
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* 7-Tier Outlier League Ladder */}
           <section aria-label="7-Tier League Ladder" className="px-1">
             <div className="mb-2.5 flex items-center justify-between">
               <h2
@@ -208,7 +303,7 @@ export function CompeteScreen({
                 7-Tier League Ladder
               </h2>
               <span className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                Local standing · Global groups via backend
+                Quality-weighted weekly tiers
               </span>
             </div>
 

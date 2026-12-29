@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Brain,
   Calculator,
+  Check,
   Clock,
   Eye,
   Grid2x2,
   Play,
   RotateCcw,
+  Share2,
   Sparkles,
   Trophy,
   Volume2,
@@ -16,9 +19,14 @@ import {
 } from 'lucide-react';
 import { DIFFICULTY_STAGES } from '../../engine/adaptiveDifficulty';
 import {
+  buildSpoilerFreeShareText,
+  shareSpoilerFreeText,
+} from '../../engine/shareCard';
+import {
   getGameMeta,
   type CognitivePillarId,
   type CognitiveSessionSummary,
+  type DailyWorkoutPlan,
   type PillarSkillRecord,
 } from '../../types/platform';
 
@@ -241,6 +249,8 @@ export function GamePauseModal({
 
 interface CognitiveSummaryProps {
   summary: CognitiveSessionSummary;
+  workout?: DailyWorkoutPlan | null;
+  streakDays?: number;
   nextWorkoutModuleTitle?: string;
   workoutCompleted?: boolean;
   onContinueNext?: () => void;
@@ -250,6 +260,8 @@ interface CognitiveSummaryProps {
 
 export function CognitiveSummaryScreen({
   summary,
+  workout,
+  streakDays = 0,
   nextWorkoutModuleTitle,
   workoutCompleted,
   onContinueNext,
@@ -258,6 +270,20 @@ export function CognitiveSummaryScreen({
 }: CognitiveSummaryProps) {
   const meta = getGameMeta(summary.pillar);
   const Icon = PILLAR_ICONS[summary.pillar];
+  const [shareState, setShareState] = useState<'idle' | 'shared' | 'copied'>('idle');
+
+  const handleShare = async () => {
+    const text = buildSpoilerFreeShareText({
+      summary,
+      workout: workoutCompleted ? workout : null,
+      streakDays,
+    });
+    const res = await shareSpoilerFreeText(text);
+    if (res === 'shared' || res === 'copied') {
+      setShareState(res);
+      window.setTimeout(() => setShareState('idle'), 2200);
+    }
+  };
 
   return (
     <div className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col justify-between px-4 py-6">
@@ -359,20 +385,30 @@ export function CognitiveSummaryScreen({
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
+            onClick={handleShare}
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl py-3 text-xs font-bold"
+            style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}
+          >
+            {shareState === 'idle' ? (
+              <>
+                <Share2 className="h-3.5 w-3.5" />
+                Share Edge Card
+              </>
+            ) : (
+              <>
+                <Check className="h-3.5 w-3.5" style={{ color: 'var(--state-correct)' }} />
+                {shareState === 'shared' ? 'Shared!' : 'Copied!'}
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={onReplay}
             className="inline-flex items-center justify-center gap-1.5 rounded-2xl py-3 text-xs font-bold"
             style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Play Fresh Round
-          </button>
-          <button
-            type="button"
-            onClick={onDone}
-            className="rounded-2xl py-3 text-xs font-bold"
-            style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}
-          >
-            All Games
           </button>
         </div>
       </div>

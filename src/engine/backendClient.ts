@@ -162,3 +162,49 @@ export async function deleteAccountDataOnBackend(): Promise<boolean> {
   }
 }
 
+export interface WeeklyLeaderboardEntry {
+  rank: number;
+  handle: string;
+  totalScore: number;
+  sessions: number;
+  lastPillar: string;
+  isCurrentUser: boolean;
+}
+
+export interface WeeklyLeaderboardResponse {
+  weekKey: string;
+  totalParticipants: number;
+  entries: WeeklyLeaderboardEntry[];
+  currentUser: WeeklyLeaderboardEntry | null;
+}
+
+export async function fetchWeeklyLeaderboard(): Promise<WeeklyLeaderboardResponse | null> {
+  if (typeof window === 'undefined' || !navigator.onLine) return null;
+  try {
+    const headers = await buildAuthHeaders();
+    const res = await fetch('/api/leaderboards/weekly', { headers });
+    if (!res.ok) return null;
+    return (await res.json()) as WeeklyLeaderboardResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function flushAnalyticsEvents(
+  events: Array<{ name: string; props?: Record<string, unknown>; timestamp: string }>
+): Promise<boolean> {
+  if (typeof window === 'undefined' || !navigator.onLine || events.length === 0) return false;
+  try {
+    const headers = await buildAuthHeaders();
+    const res = await fetch('/api/analytics/events', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ events }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+

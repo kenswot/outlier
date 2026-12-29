@@ -484,6 +484,73 @@ export function applySessionOutcome(
   return { nextProgress, result };
 }
 
+/**
+ * Atomically credits XP, score, weekly league points, daily streak, and core
+ * achievements for standalone cognitive game runs (Memory, Speed, Numerical)
+ * and onboarding calibration — eliminating the split-brain state bug.
+ */
+export function applyCognitiveReward(
+  progress: PlayerProgress,
+  input: {
+    xpEarned: number;
+    score: number;
+    correctCount: number;
+    totalCount: number;
+    isDailyActivity?: boolean;
+    nowIso?: string;
+  }
+): PlayerProgress {
+  const nowIso = input.nowIso ?? new Date().toISOString();
+  const todayUtc = nowIso.slice(0, 10);
+  const currentWeek = getUtcWeekKey();
+
+  let currentDailyStreak = progress.currentDailyStreak;
+  let longestDailyStreak = progress.longestDailyStreak;
+
+  if (input.isDailyActivity) {
+    const prevDate = progress.lastPlayedAt ? progress.lastPlayedAt.slice(0, 10) : null;
+    if (!prevDate) {
+      currentDailyStreak = 1;
+    } else if (prevDate !== todayUtc) {
+      const prevMs = Date.parse(`${prevDate}T00:00:00Z`);
+      const todayMs = Date.parse(`${todayUtc}T00:00:00Z`);
+      const diffDays = Math.round((todayMs - prevMs) / 86_400_000);
+      currentDailyStreak = diffDays === 1 ? currentDailyStreak + 1 : 1;
+    } else if (currentDailyStreak === 0) {
+      currentDailyStreak = 1;
+    }
+    longestDailyStreak = Math.max(longestDailyStreak, currentDailyStreak);
+  }
+
+  const baseWeekly =
+    progress.weeklyLeagueKey === currentWeek ? progress.weeklyLeaguePoints : 0;
+  const leagueGain = Math.max(0, Math.round(input.score * 0.25));
+
+  const nextSolved = progress.totalPuzzlesSolved + Math.max(0, input.correctCount);
+  const nextPlayed = progress.totalPuzzlesPlayed + Math.max(0, input.totalCount);
+
+  const unlocked = new Set<AchievementId>(progress.unlockedAchievements);
+  if (nextSolved >= 1) unlocked.add('first-discovery');
+  if (input.totalCount >= 3 && input.correctCount === input.totalCount) unlocked.add('perfect-run');
+  if (currentDailyStreak >= 7) unlocked.add('seven-day-streak');
+
+  return {
+    ...progress,
+    xp: progress.xp + Math.max(0, Math.round(input.xpEarned)),
+    totalPuzzlesSolved: nextSolved,
+    totalPuzzlesPlayed: nextPlayed,
+    totalScore: progress.totalScore + Math.max(0, Math.round(input.score)),
+    bestSessionScore: Math.max(progress.bestSessionScore, Math.max(0, Math.round(input.score))),
+    currentDailyStreak,
+    longestDailyStreak,
+    weeklyLeagueKey: currentWeek,
+    weeklyLeaguePoints: baseWeekly + leagueGain,
+    unlockedAchievements: Array.from(unlocked),
+    lastPlayedAt: nowIso,
+  };
+}
+
+
 export function getWorldSummary(worldId: WorldId, progress: PlayerProgress) {
   const world = WORLDS.find((w) => w.id === worldId)!;
   const chapters = CHAPTERS.filter((c) => c.worldId === worldId);

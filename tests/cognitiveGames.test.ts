@@ -11,6 +11,8 @@ import {
   generateTargetBuilder,
   validateTargetBuilderSelection,
 } from '../src/engine/numericalEngine';
+import { applyCognitiveReward, createEmptyProgress } from '../src/engine/progressionEngine';
+import { buildSpoilerFreeShareText } from '../src/engine/shareCard';
 import {
   generateSpeedPrompt,
   isPlausibleSpeedSummary,
@@ -130,4 +132,62 @@ describe('5-Pillar Cognitive Platform Engines', () => {
     expect(getPlatformRank(0).title).toBe('Novice I');
     expect(getPlatformRank(14000).tierName).toBe('Outlier');
   });
+
+  it('P0-1 Regression: applyCognitiveReward atomically updates global XP, consecutive-day streak, league points, and achievements', () => {
+    const day1 = applyCognitiveReward(createEmptyProgress(), {
+      xpEarned: 120,
+      score: 440,
+      correctCount: 5,
+      totalCount: 5,
+      isDailyActivity: true,
+      nowIso: '2026-12-28T10:00:00.000Z',
+    });
+
+    expect(day1.xp).toBe(120);
+    expect(day1.currentDailyStreak).toBe(1);
+    expect(day1.longestDailyStreak).toBe(1);
+    expect(day1.weeklyLeaguePoints).toBeGreaterThan(0);
+    expect(day1.unlockedAchievements).toContain('first-discovery');
+    expect(day1.unlockedAchievements).toContain('perfect-run');
+
+    const day2 = applyCognitiveReward(day1, {
+      xpEarned: 95,
+      score: 380,
+      correctCount: 4,
+      totalCount: 5,
+      isDailyActivity: true,
+      nowIso: '2026-12-29T09:00:00.000Z',
+    });
+
+    expect(day2.xp).toBe(215);
+    expect(day2.currentDailyStreak).toBe(2);
+    expect(day2.longestDailyStreak).toBe(2);
+  });
+
+  it('P1-2: Spoiler-free Share Card formats clean Daily Edge & single-game summaries without revealing answers', () => {
+    const text = buildSpoilerFreeShareText({
+      summary: {
+        sessionId: 's-1',
+        pillar: 'speed',
+        gameTitle: 'Reflex Pulse',
+        score: 520,
+        accuracy: 92,
+        correctCount: 11,
+        totalCount: 12,
+        durationMs: 45000,
+        avgReactionMs: 580,
+        xpEarned: 90,
+        isPersonalBest: true,
+        stagePlayed: 2,
+        completedAt: '2026-12-29T08:00:00.000Z',
+      },
+      streakDays: 4,
+    });
+
+    expect(text).toContain('OUTLIER');
+    expect(text).toContain('Reflex Pulse');
+    expect(text).toContain('520 pts');
+    expect(text).toContain('580ms avg');
+  });
 });
+

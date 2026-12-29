@@ -18,6 +18,7 @@ import {
 import { triggerHaptic } from '../engine/haptics';
 import { getActiveWeeklyTournament, getUtcWeekKey } from '../engine/leagueEngine';
 import {
+  applyCognitiveReward,
   applySessionOutcome,
   getNextPlayableLevel,
 } from '../engine/progressionEngine';
@@ -767,6 +768,22 @@ export function useOutlierGame() {
     await signOutAccount();
   }, []);
 
+  const recordCognitiveReward = useCallback(
+    (input: {
+      xpEarned: number;
+      score: number;
+      correctCount: number;
+      totalCount: number;
+      isDailyActivity?: boolean;
+    }) => {
+      const next = applyCognitiveReward(progressRef.current, input);
+      storageRepository.saveProgress(next);
+      progressRef.current = next;
+      setProgress(next);
+    },
+    []
+  );
+
   const currentPuzzle = puzzles[currentIndex] ?? null;
   const todayKey = getDailyKey();
   const isDailyCompletedToday = Boolean(progress.dailyRecords[todayKey]);
@@ -784,6 +801,7 @@ export function useOutlierGame() {
     guestId,
     signInWithGoogle,
     signOut,
+    recordCognitiveReward,
     activeCheckpoint,
     resumeCheckpoint,
     discardCheckpoint,
